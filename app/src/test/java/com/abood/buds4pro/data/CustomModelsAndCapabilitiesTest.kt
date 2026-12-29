@@ -142,4 +142,20 @@ class CustomModelsAndCapabilitiesTest {
         assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesDismissAlarmAction("إيقاف المنبه"))
         assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesDismissAlarmAction("Dismiss"))
     }
+
+    @Test
+    fun testShizukuStatusFormattingCoversAllStates() {
+        val authEn = com.abood.buds4pro.service.OfficialAppCoexistence.formatShizukuStatus(
+            com.abood.buds4pro.service.ShizukuStatus.AUTHORIZED, isArabic = false
+        )
+        val reqAr = com.abood.buds4pro.service.OfficialAppCoexistence.formatShizukuStatus(
+            com.abood.buds4pro.service.ShizukuStatus.PERMISSION_REQUIRED, isArabic = true
+        )
+        val downEn = com.abood.buds4pro.service.OfficialAppCoexistence.formatShizukuStatus(
+            com.abood.buds4pro.service.ShizukuStatus.NOT_RUNNING, isArabic = false
+        )
+        assertTrue(authEn.contains("authorized", ignoreCase = true))
+        assertTrue(reqAr.contains("Shizuku"))
+        assertTrue(downEn.contains("Start Shizuku", ignoreCase = true))
+    }
 }

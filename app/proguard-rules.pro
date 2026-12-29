@@ -2,5 +2,8 @@
 -keep class com.abood.buds4pro.data.** { *; }
 -keep class com.abood.buds4pro.service.** { *; }
 -keep class com.abood.buds4pro.widget.** { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
 -dontwarn android.os.SystemProperties
 -dontwarn org.json.**
+-dontwarn rikka.shizuku.**

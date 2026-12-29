@@ -16,11 +16,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.content.pm.PackageManager
+import rikka.shizuku.Shizuku
+import com.abood.buds4pro.service.ShizukuStatus
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -61,7 +65,50 @@ fun AppSettingsScreen(
     val scope = rememberCoroutineScope()
 
     var officialFrozen by remember { mutableStateOf(OfficialAppCoexistence.isOfficialAppDisabled(context)) }
+    var shizukuStatus by remember { mutableStateOf(OfficialAppCoexistence.getShizukuStatus()) }
+    var pendingFreezeTarget by remember { mutableStateOf<Boolean?>(null) }
     var shizukuFeedback by remember { mutableStateOf<String?>(null) }
+
+    fun executeFreezeToggle(freeze: Boolean) {
+        scope.launch {
+            val (ok, msg) = withContext(Dispatchers.IO) {
+                OfficialAppCoexistence.setOfficialAppFrozen(freeze)
+            }
+            shizukuStatus = OfficialAppCoexistence.getShizukuStatus()
+            if (ok) {
+                officialFrozen = OfficialAppCoexistence.isOfficialAppDisabled(context)
+                shizukuFeedback = if (officialFrozen) {
+                    if (isArabic) "تم التجميد عبر Shizuku بنجاح — جارٍ الاتصال…" else "Paused via Shizuku — reconnecting…"
+                } else {
+                    if (isArabic) "تمت استعادة تطبيق سامسونج الرسمي بنجاح" else "Official Samsung plugin restored"
+                }
+                if (officialFrozen) onReconnect()
+            } else {
+                shizukuFeedback = msg
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val listener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == OfficialAppCoexistence.SHIZUKU_PERMISSION_REQUEST_CODE) {
+                shizukuStatus = OfficialAppCoexistence.getShizukuStatus()
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    pendingFreezeTarget?.let { target ->
+                        pendingFreezeTarget = null
+                        executeFreezeToggle(target)
+                    }
+                } else {
+                    pendingFreezeTarget = null
+                    shizukuFeedback = if (isArabic) "تم رفض صلاحية Shizuku" else "Shizuku permission denied"
+                }
+            }
+        }
+        runCatching { Shizuku.addRequestPermissionResultListener(listener) }
+        onDispose {
+            runCatching { Shizuku.removeRequestPermissionResultListener(listener) }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -75,32 +122,35 @@ fun AppSettingsScreen(
             onBack = onBack
         )
 
-        // Official App Coexistence (Freeze / Restore without uninstalling)
+        // Official App Coexistence (Freeze / Restore without uninstalling via Official Shizuku Binder SDK)
         OneUiSectionHeader(if (isArabic) "التعايش مع تطبيق سامسونج الرسمي" else "Official Samsung Plugin Coexistence")
         OneUiCard {
             OneUiSwitchRow(
                 title = if (isArabic) "تجميد إضافة Buds Unite الرسمية مؤقتاً" else "Pause official Buds Unite plugin (Shizuku)",
-                subtitle = shizukuFeedback ?: if (officialFrozen) {
-                    if (isArabic) "الإضافة الرسمية مجمّدة مؤقتاً لتفادي تعارض RFCOMM (لم تُحذف)" else "Official plugin paused safely to prevent RFCOMM conflict (not uninstalled)"
-                } else {
-                    if (isArabic) "فعّل هذا الخيار إذا استحوذ التطبيق الرسمي على اتصال السماعة" else "Enable if Samsung's official plugin blocks direct RFCOMM control"
+                subtitle = shizukuFeedback ?: buildString {
+                    append(OfficialAppCoexistence.formatShizukuStatus(shizukuStatus, isArabic))
+                    append(" • ")
+                    append(
+                        if (officialFrozen) {
+                            if (isArabic) "الإضافة الرسمية مجمّدة حالياً" else "Official plugin currently paused"
+                        } else {
+                            if (isArabic) "الإضافة الرسمية نشطة" else "Official plugin active"
+                        }
+                    )
                 },
                 checked = officialFrozen,
                 onCheckedChange = { freeze ->
-                    scope.launch {
-                        val (ok, msg) = withContext(Dispatchers.IO) {
-                            OfficialAppCoexistence.setOfficialAppFrozen(freeze)
+                    val status = OfficialAppCoexistence.getShizukuStatus()
+                    shizukuStatus = status
+                    when (status) {
+                        ShizukuStatus.AUTHORIZED -> executeFreezeToggle(freeze)
+                        ShizukuStatus.PERMISSION_REQUIRED -> {
+                            pendingFreezeTarget = freeze
+                            shizukuFeedback = if (isArabic) "يرجى الموافقة على نافذة Shizuku…" else "Please allow Buds4 Pro in Shizuku…"
+                            OfficialAppCoexistence.requestShizukuPermission()
                         }
-                        if (ok) {
-                            officialFrozen = freeze
-                            shizukuFeedback = if (freeze) {
-                                if (isArabic) "تم التجميد بنجاح — جارٍ إعادة الاتصال…" else "Paused cleanly — reconnecting…"
-                            } else {
-                                if (isArabic) "تمت استعادة التطبيق الرسمي بنجاح" else "Official Samsung plugin restored"
-                            }
-                            if (freeze) onReconnect()
-                        } else {
-                            shizukuFeedback = msg
+                        ShizukuStatus.NOT_RUNNING -> {
+                            shizukuFeedback = OfficialAppCoexistence.formatShizukuStatus(status, isArabic)
                         }
                     }
                 }
@@ -202,7 +252,7 @@ fun AboutEarbudsScreen(
             OneUiDivider()
             OneUiNavRow(if (isArabic) "الهاتف المضيف" else "Host device", "${capabilities.modelName} • ${capabilities.activeCodecLabel}") {}
             OneUiDivider()
-            OneUiNavRow("Buds4 Pro Studio", "v1.0.0 • Open Source (MIT) • github.com/Abood08072003/buds4-pro-studio") {}
+            OneUiNavRow("Buds4 Pro Studio", "v1.0.1 • Open Source (MIT) • github.com/Abood08072003/buds4-pro-studio") {}
         }
         Spacer(Modifier.height(24.dp))
     }
