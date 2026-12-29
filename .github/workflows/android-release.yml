@@ -1,0 +1,76 @@
+name: Android Build, Test & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Remove local ARM64 aapt2 override for x86_64 CI runner
+        run: |
+          sed -i '/android.aapt2FromMavenOverride/d' gradle.properties
+
+      - name: Generate Release Keystore
+        run: |
+          mkdir -p keystore
+          keytool -genkeypair -v \
+            -keystore keystore/release.jks \
+            -storepass buds4prostudio2026 \
+            -keypass buds4prostudio2026 \
+            -alias buds4pro \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Buds4 Pro Studio, OU=OpenSource, O=Abood08072003, L=Riyadh, C=SA"
+          cat > keystore/keystore.properties << 'EOF'
+          storeFile=keystore/release.jks
+          storePassword=buds4prostudio2026
+          keyAlias=buds4pro
+          keyPassword=buds4prostudio2026
+          EOF
+
+      - name: Run Unit Tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Build Signed Release APK
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Prepare Release APK
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Buds4ProStudio-v1.0.0.apk
+          ls -lh Buds4ProStudio-v1.0.0.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Buds4ProStudio-APK
+          path: Buds4ProStudio-v1.0.0.apk
+
+      - name: Publish GitHub Release on Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Buds4 Pro Studio ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: Buds4ProStudio-v1.0.0.apk

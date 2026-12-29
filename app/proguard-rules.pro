@@ -1,0 +1,2 @@
+-keep class com.abood.buds4pro.protocol.** { *; }
+-keep class com.abood.buds4pro.data.** { *; }

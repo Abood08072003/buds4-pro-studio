@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left Buds4 Pro brushed blade silhouette -->
+    <path
+        android:fillColor="#D4DCE5"
+        android:pathData="M34,34 C29,34 26,38 26,43 C26,48 29,51 34,51 L38,51 L38,74 C38,76.5 40,78 42.5,78 C45,78 47,76.5 47,74 L47,42 C47,37 42,34 34,34 Z" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M40,44 L45,44 L45,74 C45,75.2 43.8,76 42.5,76 C41.2,76 40,75.2 40,74 Z" />
+    <!-- Right Buds4 Pro brushed blade silhouette -->
+    <path
+        android:fillColor="#D4DCE5"
+        android:pathData="M74,34 C79,34 82,38 82,43 C82,48 79,51 74,51 L70,51 L70,74 C70,76.5 68,78 65.5,78 C63,78 61,76.5 61,74 L61,42 C61,37 66,34 74,34 Z" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M63,44 L68,44 L68,74 C68,75.2 66.8,76 65.5,76 C64.2,76 63,75.2 63,74 Z" />
+    <!-- Subtle One UI blue indicator dot -->
+    <path
+        android:fillColor="#3E91FF"
+        android:pathData="M54,83 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+</vector>
