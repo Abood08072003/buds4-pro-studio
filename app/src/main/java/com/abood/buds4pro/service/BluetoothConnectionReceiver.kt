@@ -10,21 +10,30 @@ import android.os.Build
 class BluetoothConnectionReceiver : BroadcastReceiver() {
     @SuppressLint("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
+        val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+        val name = runCatching { device?.name.orEmpty() }.getOrDefault("")
+        val isBuds = name.contains("Buds", ignoreCase = true)
+
         when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                }
-                val name = runCatching { device?.name.orEmpty() }.getOrDefault("")
-                if (name.contains("Buds", ignoreCase = true)) {
-                    BudsForegroundService.startAndConnect(context, device?.address, showPopup = true)
+                if (isBuds) {
+                    BudsForegroundService.startAndConnect(
+                        context = context,
+                        mac = device?.address,
+                        showPopup = true,
+                        fromForegroundUi = false
+                    )
                 }
             }
-            Intent.ACTION_BOOT_COMPLETED -> {
-                BudsForegroundService.startAndConnect(context, showPopup = false)
+            BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                if (isBuds) {
+                    BudsForegroundService.disconnectIfRunning(context)
+                }
             }
         }
     }

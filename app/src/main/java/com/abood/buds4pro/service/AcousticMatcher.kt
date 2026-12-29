@@ -126,7 +126,7 @@ object AcousticMatcher {
     fun match(
         utterancePcm: ShortArray,
         commands: List<CustomVoiceCommand>,
-        threshold: Float = 0.24f
+        threshold: Float = 0.18f
     ): CustomVoiceCommand? {
         val features = extractFeatures(utterancePcm)
         if (features.isEmpty()) return null

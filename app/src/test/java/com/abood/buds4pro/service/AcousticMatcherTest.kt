@@ -94,10 +94,11 @@ class AcousticMatcherTest {
 
     @Test
     fun testWearAndCallGatingEligibility() {
-        assertTrue(SmartVoiceCommandEngine.shouldListen(enabled = true, leftInEar = true, rightInEar = false, inCall = false))
-        assertTrue(SmartVoiceCommandEngine.shouldListen(enabled = true, leftInEar = false, rightInEar = true, inCall = false))
-        assertFalse(SmartVoiceCommandEngine.shouldListen(enabled = false, leftInEar = true, rightInEar = true, inCall = false))
-        assertFalse(SmartVoiceCommandEngine.shouldListen(enabled = true, leftInEar = false, rightInEar = false, inCall = false))
-        assertFalse(SmartVoiceCommandEngine.shouldListen(enabled = true, leftInEar = true, rightInEar = true, inCall = true))
+        assertTrue(SmartVoiceCommandEngine.shouldListen(enabled = true, isConnected = true, leftInEar = true, rightInEar = false, inCall = false))
+        assertTrue(SmartVoiceCommandEngine.shouldListen(enabled = true, isConnected = true, leftInEar = false, rightInEar = true, inCall = false))
+        assertFalse(SmartVoiceCommandEngine.shouldListen(enabled = true, isConnected = false, leftInEar = true, rightInEar = true, inCall = false))
+        assertFalse(SmartVoiceCommandEngine.shouldListen(enabled = false, isConnected = true, leftInEar = true, rightInEar = true, inCall = false))
+        assertFalse(SmartVoiceCommandEngine.shouldListen(enabled = true, isConnected = true, leftInEar = false, rightInEar = false, inCall = false))
+        assertFalse(SmartVoiceCommandEngine.shouldListen(enabled = true, isConnected = true, leftInEar = true, rightInEar = true, inCall = true))
     }
 }

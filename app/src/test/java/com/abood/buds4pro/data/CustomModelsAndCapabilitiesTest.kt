@@ -114,4 +114,32 @@ class CustomModelsAndCapabilitiesTest {
             WearAudioRoutePolicy.decide(autoRouteEnabled = true, leftInEar = false, rightInEar = false, isConnected = false)
         )
     }
+
+    @Test
+    fun testMalformedVoiceCommandEntryDoesNotWipeValidEntries() {
+        val brokenJson = """
+            [
+              {"id":"good-1","phrase":"شغل العزل","lang":"ar","enabled":true,"action":{"type":"cycle_nc"}},
+              {"bad_entry_missing_id": 123},
+              {"id":"good-2","phrase":"Gaming","lang":"en","enabled":true,"action":{"type":"gaming_mode"}}
+            ]
+        """.trimIndent()
+        val decoded = CustomModelsSerializer.decodeVoiceCommands(brokenJson)
+        assertEquals(2, decoded.size)
+        assertEquals("good-1", decoded[0].id)
+        assertEquals("good-2", decoded[1].id)
+    }
+
+    @Test
+    fun testNotificationActionKeywordMatchingPreventsFalsePositives() {
+        // Must NOT match "Send message" on decline or "غفوة" (Snooze) on dismiss alarm
+        assertFalse(com.abood.buds4pro.service.BudsNotificationListenerService.matchesCallAction("Send message", accept = false))
+        assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesCallAction("Decline", accept = false))
+        assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesCallAction("End call", accept = false))
+        assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesCallAction("رفض المكالمة", accept = false))
+        assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesCallAction("Answer", accept = true))
+        assertFalse(com.abood.buds4pro.service.BudsNotificationListenerService.matchesDismissAlarmAction("غفوة"))
+        assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesDismissAlarmAction("إيقاف المنبه"))
+        assertTrue(com.abood.buds4pro.service.BudsNotificationListenerService.matchesDismissAlarmAction("Dismiss"))
+    }
 }

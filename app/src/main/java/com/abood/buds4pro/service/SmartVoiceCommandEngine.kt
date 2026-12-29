@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,10 +50,11 @@ class SmartVoiceCommandEngine(
 
         fun shouldListen(
             enabled: Boolean,
+            isConnected: Boolean,
             leftInEar: Boolean,
             rightInEar: Boolean,
             inCall: Boolean
-        ): Boolean = enabled && (leftInEar || rightInEar) && !inCall
+        ): Boolean = enabled && isConnected && (leftInEar || rightInEar) && !inCall
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -70,6 +72,7 @@ class SmartVoiceCommandEngine(
         val hasTemplates = prefs.settings.value.customVoiceCommands.any { it.enabled && it.voiceTemplates.isNotEmpty() }
         val eligible = hasTemplates && shouldListen(
             enabled = enabled,
+            isConnected = budsState.isConnected,
             leftInEar = budsState.wearLeft.wireValue == 1,
             rightInEar = budsState.wearRight.wireValue == 1,
             inCall = inCall
@@ -187,7 +190,9 @@ class SmartVoiceCommandEngine(
             return@withContext null
         }
         val wasListening = listenJob?.isActive == true
-        stop()
+        listenJob?.cancelAndJoin()
+        listenJob = null
+        _isListening.value = false
 
         val totalSamples = ((SAMPLE_RATE * durationMs) / 1000L).toInt()
         val minBuf = AudioRecord.getMinBufferSize(
@@ -196,15 +201,22 @@ class SmartVoiceCommandEngine(
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(CHUNK_SAMPLES * 4)
 
-        val recorder = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minBuf
-        )
+        val recorder = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Enrollment AudioRecord creation failed: ${e.message}")
+            if (wasListening) startListening()
+            return@withContext null
+        }
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
+            if (wasListening) startListening()
             return@withContext null
         }
 

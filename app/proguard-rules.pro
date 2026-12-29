@@ -1,2 +1,6 @@
 -keep class com.abood.buds4pro.protocol.** { *; }
 -keep class com.abood.buds4pro.data.** { *; }
+-keep class com.abood.buds4pro.service.** { *; }
+-keep class com.abood.buds4pro.widget.** { *; }
+-dontwarn android.os.SystemProperties
+-dontwarn org.json.**

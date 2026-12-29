@@ -18,7 +18,7 @@ object BudsProtocolParser {
         val buf = ByteBuffer.wrap(packet.payload).order(ByteOrder.LITTLE_ENDIAN)
         return when (packet.msgId) {
             BudsMsgIds.STATUS_UPDATED -> parseStatusUpdate(buf, current)
-            BudsMsgIds.EXTENDED_STATUS_UPDATED -> parseExtendedStatus(buf, current)
+            BudsMsgIds.EXTENDED_STATUS_UPDATED -> parseExtendedStatus(buf, packet.isResponse, current)
             BudsMsgIds.NOISE_CONTROLS_UPDATE, BudsMsgIds.NOISE_CONTROLS -> {
                 if (buf.remaining() < 1) return ParseResult(current)
                 val mode = NoiseControlMode.fromWire(buf.get().toInt() and 0xFF)
@@ -191,9 +191,10 @@ object BudsProtocolParser {
         )
     }
 
-    private fun parseExtendedStatus(buf: ByteBuffer, current: BudsState): ParseResult {
-        // Extended status 0x61 shares core header bytes: rev, earType, batL, batR, coupled, primary, placement, batCase...
-        if (buf.remaining() < 8) return ParseResult(current, BudsEvent.ExtendedStatusNeedsAck)
+    private fun parseExtendedStatus(buf: ByteBuffer, isResponse: Boolean, current: BudsState): ParseResult {
+        val ackEvent = if (!isResponse) BudsEvent.ExtendedStatusNeedsAck else null
+        // Extended status 0x61 shares core header bytes: rev, earType, batL, batR, coupled, primary, placement, batCase
+        if (buf.remaining() < 8) return ParseResult(current, ackEvent)
         buf.get() // revision
         buf.get() // earType
         val rawBatL = buf.get().toInt() and 0xFF
@@ -203,22 +204,14 @@ object BudsProtocolParser {
         val placement = buf.get().toInt() and 0xFF
         val rawBatCase = buf.get().toInt() and 0xFF
 
-        var updated = current.copy(
+        val updated = current.copy(
             batteryLeft = if (rawBatL in 0..100) rawBatL else current.batteryLeft,
             batteryRight = if (rawBatR in 0..100) rawBatR else current.batteryRight,
             batteryCase = if (rawBatCase in 0..100) rawBatCase else current.batteryCase,
             wearLeft = WearState.fromWire((placement ushr 4) and 0x0F),
             wearRight = WearState.fromWire(placement and 0x0F)
         )
-
-        // Safely parse additional known extended status fields if payload length permits
-        if (buf.remaining() >= 4) {
-            val eqByte = buf.get().toInt() and 0xFF
-            if (eqByte in 0..6) {
-                updated = updated.copy(eqPreset = EqualizerPreset.fromWire(eqByte))
-            }
-        }
-        return ParseResult(updated, BudsEvent.ExtendedStatusNeedsAck)
+        return ParseResult(updated, ackEvent)
     }
 
     private fun parseHeadGesture(buf: ByteBuffer, isResponse: Boolean, current: BudsState): ParseResult {

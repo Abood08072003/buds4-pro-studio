@@ -118,6 +118,9 @@ fun OneUiTheme(
             primary = oneUi.accentBlue,
             background = oneUi.background,
             surface = oneUi.cardSurface,
+            surfaceContainer = oneUi.cardSurface,
+            surfaceContainerHigh = oneUi.cardElevated,
+            surfaceContainerHighest = oneUi.cardElevated,
             onBackground = oneUi.textPrimary,
             onSurface = oneUi.textPrimary
         )
@@ -126,6 +129,9 @@ fun OneUiTheme(
             primary = oneUi.accentBlue,
             background = oneUi.background,
             surface = oneUi.cardSurface,
+            surfaceContainer = oneUi.cardSurface,
+            surfaceContainerHigh = oneUi.cardElevated,
+            surfaceContainerHighest = oneUi.cardElevated,
             onBackground = oneUi.textPrimary,
             onSurface = oneUi.textPrimary
         )

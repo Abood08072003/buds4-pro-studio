@@ -211,29 +211,31 @@ object CustomModelsSerializer {
         runCatching {
             val arr = JSONArray(json)
             for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val templates = mutableListOf<List<FloatArray>>()
-                val tArr = obj.optJSONArray("templates")
-                if (tArr != null) {
-                    for (t in 0 until tArr.length()) {
-                        val fArr = tArr.getJSONArray(t)
-                        val frames = mutableListOf<FloatArray>()
-                        for (f in 0 until fArr.length()) {
-                            val vArr = fArr.getJSONArray(f)
-                            val vec = FloatArray(vArr.length()) { k -> vArr.getDouble(k).toFloat() }
-                            frames += vec
+                runCatching {
+                    val obj = arr.getJSONObject(i)
+                    val templates = mutableListOf<List<FloatArray>>()
+                    val tArr = obj.optJSONArray("templates")
+                    if (tArr != null) {
+                        for (t in 0 until tArr.length()) {
+                            val fArr = tArr.getJSONArray(t)
+                            val frames = mutableListOf<FloatArray>()
+                            for (f in 0 until fArr.length()) {
+                                val vArr = fArr.getJSONArray(f)
+                                val vec = FloatArray(vArr.length()) { k -> vArr.getDouble(k).toFloat() }
+                                frames += vec
+                            }
+                            templates += frames
                         }
-                        templates += frames
                     }
+                    list += CustomVoiceCommand(
+                        id = obj.getString("id"),
+                        phrase = obj.getString("phrase"),
+                        languageTag = obj.optString("lang", "ar"),
+                        action = decodeAction(obj.optJSONObject("action")),
+                        enabled = obj.optBoolean("enabled", true),
+                        voiceTemplates = templates
+                    )
                 }
-                list += CustomVoiceCommand(
-                    id = obj.getString("id"),
-                    phrase = obj.getString("phrase"),
-                    languageTag = obj.optString("lang", "ar"),
-                    action = decodeAction(obj.optJSONObject("action")),
-                    enabled = obj.optBoolean("enabled", true),
-                    voiceTemplates = templates
-                )
             }
         }
         return list

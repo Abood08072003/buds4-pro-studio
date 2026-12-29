@@ -352,6 +352,7 @@ private fun AddVoiceCommandDialog(
     var showActionPicker by remember { mutableStateOf(false) }
     var templates by remember { mutableStateOf<List<List<FloatArray>>>(emptyList()) }
     var isRecording by remember { mutableStateOf(false) }
+    var recordError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -386,9 +387,14 @@ private fun AddVoiceCommandDialog(
                     enabled = !isRecording,
                     onClick = {
                         isRecording = true
+                        recordError = null
                         scope.launch {
                             val feat = voiceEngine.recordEnrollmentSample(2000L)
-                            if (feat != null) templates = templates + listOf(feat)
+                            if (feat != null) {
+                                templates = templates + listOf(feat)
+                            } else {
+                                recordError = if (isArabic) "لم يتم التقاط صوت واضح أو صلاحية الميكروفون مرفوضة" else "No clear speech captured or Microphone permission denied"
+                            }
                             isRecording = false
                         }
                     },
@@ -408,6 +414,10 @@ private fun AddVoiceCommandDialog(
                         },
                         color = Color.White
                     )
+                }
+                if (recordError != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(recordError!!, color = Color(0xFFF87171), fontSize = 12.sp)
                 }
             }
         },

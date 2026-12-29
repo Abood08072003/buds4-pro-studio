@@ -121,17 +121,25 @@ class BudsActionExecutor(
     private fun handleAnswerOrEndCall() {
         try {
             val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+            @Suppress("DEPRECATION")
+            val callState = telephony?.callState ?: android.telephony.TelephonyManager.CALL_STATE_IDLE
             if (tm != null) {
-                if (tm.isInCall) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) tm.endCall()
-                } else {
-                    tm.acceptRingingCall()
+                when (callState) {
+                    android.telephony.TelephonyManager.CALL_STATE_RINGING -> {
+                        tm.acceptRingingCall()
+                        return
+                    }
+                    android.telephony.TelephonyManager.CALL_STATE_OFFHOOK -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) tm.endCall()
+                        return
+                    }
                 }
             }
         } catch (_: SecurityException) {
-            // Fallback to notification action for VoIP calls
-            BudsNotificationListenerService.triggerIncomingCallAction(accept = true)
         }
+        // Fallback to notification action for VoIP calls
+        BudsNotificationListenerService.triggerIncomingCallAction(accept = true)
     }
 
     @SuppressLint("MissingPermission")

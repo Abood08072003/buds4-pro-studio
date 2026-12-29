@@ -9,15 +9,17 @@ import android.util.Log
 import com.abood.buds4pro.data.AudioRouteTarget
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
 
 /**
  * Manages peaceful coexistence with Samsung's official Buds Unite Manager (com.samsung.accessory.budsunitemgr)
- * without uninstalling it, reads live A2DP codec telemetry when shell/Shizuku is available,
- * and assists with automatic wear-based audio routing (Buds <-> Phone Speaker).
+ * without uninstalling it, reads live A2DP codec telemetry with strict process timeouts,
+ * and applies safe public-API wear-based audio routing (no unsafe private Binder transaction IDs).
  */
 object OfficialAppCoexistence {
     private const val TAG = "OfficialCoexistence"
     const val OFFICIAL_BUDS_PKG = "com.samsung.accessory.budsunitemgr"
+    private const val SHELL_TIMEOUT_SECONDS = 3L
 
     fun isOfficialAppInstalled(context: Context): Boolean {
         return try {
@@ -52,22 +54,27 @@ object OfficialAppCoexistence {
     }
 
     /**
-     * Reads live Bluetooth A2DP codec (e.g., SSC 48.0 kHz / 24-bit) from dumpsys bluetooth_manager
-     * when elevated shell/Shizuku is available.
+     * Reads live active Bluetooth A2DP codec from dumpsys bluetooth_manager when shell/Shizuku is available.
      */
     fun readLiveA2dpCodec(): String? {
-        val (ok, output) = runElevatedShell("dumpsys bluetooth_manager | grep -iE 'Codec:|Sample Rate:|Bits Per Sample:' | head -n 6")
+        val (ok, output) = runElevatedShell("dumpsys bluetooth_manager | grep -iA 8 'mCurrentCodecConfig' | head -n 12")
         if (!ok || output.isBlank()) return null
         val codec = Regex("SSC|LDAC|AAC|SBC|aptX", RegexOption.IGNORE_CASE).find(output)?.value?.uppercase()
-        val rate = Regex("(44\\.1|48\\.0|88\\.2|96\\.0)\\s*kHz", RegexOption.IGNORE_CASE).find(output)?.value
-        val bits = Regex("(16|24|32)\\s*bit", RegexOption.IGNORE_CASE).find(output)?.value
+        val rate = Regex("(44\\.1|48\\.0|88\\.2|96\\.0)\\s*kHz|44100|48000|96000", RegexOption.IGNORE_CASE).find(output)?.value
+            ?.replace("48000", "48.0 kHz")
+            ?.replace("96000", "96.0 kHz")
+            ?.replace("44100", "44.1 kHz")
+        val bits = Regex("(16|24|32)\\s*bit|BITS_PER_SAMPLE_(16|24|32)", RegexOption.IGNORE_CASE).find(output)?.value
+            ?.replace("BITS_PER_SAMPLE_", "", ignoreCase = true)
+            ?.let { if (it.contains("bit", ignoreCase = true)) it else "$it-bit" }
         return listOfNotNull(codec, bits, rate).joinToString(" • ").ifBlank { null }
     }
 
     /**
-     * Applies wear-based audio routing:
-     * - Communication/Call audio: Android 12+ AudioManager.setCommunicationDevice() (no root needed)
-     * - Media audio: attempts Bluetooth A2DP speaker switch via AudioManager + optional elevated routing
+     * Applies wear-based audio routing using safe Android public AudioManager APIs only
+     * (never invokes hardcoded system_server Binder transaction IDs):
+     * - Communication/Call audio: Android 12+ AudioManager.setCommunicationDevice()
+     * - Built-in speaker preference when earbuds are removed
      */
     fun applyWearAudioRoute(context: Context, target: AudioRouteTarget, macAddress: String): Boolean {
         if (target == AudioRouteTarget.NO_CHANGE) return false
@@ -81,11 +88,11 @@ object OfficialAppCoexistence {
                     if (speaker != null) {
                         audioManager.setCommunicationDevice(speaker)
                     }
+                    @Suppress("DEPRECATION")
                     audioManager.isSpeakerphoneOn = true
-                    // Also request system media output shift to built-in speaker if Shizuku/rish is available
-                    runElevatedShell("cmd media_session volume --show >/dev/null 2>&1; service call audio 38 i32 2 i32 1 >/dev/null 2>&1 || true")
                 } else {
                     audioManager.clearCommunicationDevice()
+                    @Suppress("DEPRECATION")
                     audioManager.isSpeakerphoneOn = false
                     val btDevice = devices.firstOrNull {
                         it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -94,9 +101,9 @@ object OfficialAppCoexistence {
                     if (btDevice != null) {
                         audioManager.setCommunicationDevice(btDevice)
                     }
-                    runElevatedShell("service call audio 38 i32 2 i32 0 >/dev/null 2>&1 || true")
                 }
             } else {
+                @Suppress("DEPRECATION")
                 audioManager.isSpeakerphoneOn = (target == AudioRouteTarget.PHONE_SPEAKER)
             }
             Log.i(TAG, "Applied wear audio route: $target (mac=$macAddress)")
@@ -113,13 +120,18 @@ object OfficialAppCoexistence {
             arrayOf("su", "-c", command)
         )
         for (argv in candidates) {
+            var proc: Process? = null
             try {
-                val proc = ProcessBuilder(*argv).redirectErrorStream(true).start()
-                val out = BufferedReader(InputStreamReader(proc.inputStream)).readText().trim()
-                val code = proc.waitFor()
-                if (code == 0) return true to out
+                proc = ProcessBuilder(*argv).redirectErrorStream(true).start()
+                val finished = proc.waitFor(SHELL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    continue
+                }
+                val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText().trim() }
+                if (proc.exitValue() == 0) return true to out
             } catch (_: Exception) {
-                // try next
+                proc?.destroyForcibly()
             }
         }
         return false to "Shizuku / rish not available"

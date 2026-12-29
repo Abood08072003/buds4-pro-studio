@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,11 +24,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Thread-safe coroutine Bluetooth RFCOMM client for Galaxy Buds4 Pro.
- * Connects to verified UUID B4A9D6A0-B2E3-4E40-976D-A69F167EA895 (with legacy fallback),
- * handles automatic Buds4 ExtendedStatus handshake, and emits real-time BudsState & BudsEvent streams.
+ * Serializes connection lifecycles, closes failed candidate sockets, applies atomic state
+ * transitions, and clears wear telemetry on disconnect so voice/audio engines stop immediately.
  */
 class BudsRfcommClient {
     companion object {
@@ -41,8 +43,9 @@ class BudsRfcommClient {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val connectMutex = Mutex()
     private val writeMutex = Mutex()
-    private val decoder = BudsPacketStreamDecoder()
+    private val connectionGen = AtomicLong(0L)
 
     private val _state = MutableStateFlow(BudsState())
     val state: StateFlow<BudsState> = _state.asStateFlow()
@@ -55,94 +58,131 @@ class BudsRfcommClient {
     private var readerJob: Job? = null
 
     @SuppressLint("MissingPermission")
-    fun connect(device: BluetoothDevice) {
-        readerJob?.cancel()
-        closeSocketQuietly()
-        decoder.reset()
-
-        val name = try { device.name ?: "Galaxy Buds4 Pro" } catch (_: SecurityException) { "Galaxy Buds4 Pro" }
+    fun connect(device: BluetoothDevice, isOfficialPluginActive: Boolean = false) {
         val mac = device.address ?: ""
-
-        _state.update {
-            it.copy(
-                connectionState = ConnectionState.CONNECTING,
-                deviceName = name,
-                macAddress = mac
-            )
+        // Avoid tearing down an already healthy connection to the same earbuds
+        if (_state.value.isConnected && _state.value.macAddress.equals(mac, ignoreCase = true) && socket?.isConnected == true) {
+            return
         }
 
-        readerJob = scope.launch {
-            var connectedSocket: BluetoothSocket? = null
-            var lastError: Exception? = null
+        val name = try { device.name ?: "Galaxy Buds4 Pro" } catch (_: SecurityException) { "Galaxy Buds4 Pro" }
+        val gen = connectionGen.incrementAndGet()
 
-            for (uuid in CANDIDATE_UUIDS) {
-                try {
-                    Log.i(TAG, "Attempting RFCOMM connect to $mac UUID=$uuid")
-                    val candidate = device.createRfcommSocketToServiceRecord(uuid)
-                    candidate.connect()
-                    connectedSocket = candidate
-                    Log.i(TAG, "RFCOMM connected via UUID=$uuid")
-                    break
-                } catch (e: Exception) {
-                    lastError = e
-                    Log.w(TAG, "RFCOMM connect failed for UUID=$uuid: ${e.message}")
-                }
-            }
+        scope.launch {
+            connectMutex.withLock {
+                if (connectionGen.get() != gen) return@withLock
+                closeSocketQuietly()
+                readerJob?.cancelAndJoin()
 
-            if (connectedSocket == null) {
-                val conflictLikely = lastError is IOException
                 _state.update {
                     it.copy(
-                        connectionState = if (conflictLikely) {
-                            ConnectionState.CONFLICT_WITH_OFFICIAL_APP
-                        } else {
-                            ConnectionState.DISCONNECTED
-                        }
+                        connectionState = ConnectionState.CONNECTING,
+                        deviceName = name,
+                        macAddress = mac
                     )
                 }
-                return@launch
-            }
 
-            socket = connectedSocket
-            _state.update { it.copy(connectionState = ConnectionState.CONNECTED) }
+                var connectedSocket: BluetoothSocket? = null
+                var lastError: Exception? = null
 
-            // Perform initial Buds4 Pro info & manager handshake
-            launch {
-                delay(150)
-                send(BudsProtocolEncoder.setManagerInfo(Build.VERSION.SDK_INT))
-                delay(80)
-                send(BudsProtocolEncoder.requestVersion())
-                delay(80)
-                send(BudsProtocolEncoder.requestSerialNumbers())
-                delay(80)
-                send(BudsProtocolEncoder.requestCradleSerial())
-            }
+                for (uuid in CANDIDATE_UUIDS) {
+                    if (connectionGen.get() != gen) break
+                    var candidate: BluetoothSocket? = null
+                    try {
+                        Log.i(TAG, "Attempting RFCOMM connect to $mac UUID=$uuid")
+                        candidate = device.createRfcommSocketToServiceRecord(uuid)
+                        candidate.connect()
+                        connectedSocket = candidate
+                        Log.i(TAG, "RFCOMM connected via UUID=$uuid")
+                        break
+                    } catch (e: Exception) {
+                        lastError = e
+                        Log.w(TAG, "RFCOMM connect failed for UUID=$uuid: ${e.message}")
+                        runCatching { candidate?.close() }
+                    }
+                }
 
-            val input = connectedSocket.inputStream
-            val readBuf = ByteArray(1024)
-            try {
-                while (isActive && connectedSocket.isConnected) {
-                    val count = input.read(readBuf)
-                    if (count <= 0) break
-                    val packets = decoder.feed(readBuf, count)
-                    for (pkt in packets) {
-                        appendLog("RX", pkt)
-                        val result = BudsProtocolParser.parse(pkt, _state.value)
-                        _state.value = result.state
-                        result.event?.let { ev ->
-                            if (ev is BudsEvent.ExtendedStatusNeedsAck) {
-                                launch { send(BudsProtocolEncoder.extendedStatusAck(oneUi8Plus = true)) }
+                if (connectionGen.get() != gen) {
+                    runCatching { connectedSocket?.close() }
+                    return@withLock
+                }
+
+                if (connectedSocket == null) {
+                    val conflictLikely = isOfficialPluginActive && lastError is IOException
+                    _state.update {
+                        it.copy(
+                            connectionState = if (conflictLikely) {
+                                ConnectionState.CONFLICT_WITH_OFFICIAL_APP
                             } else {
-                                _events.tryEmit(ev)
+                                ConnectionState.DISCONNECTED
+                            },
+                            wearLeft = WearState.UNKNOWN,
+                            wearRight = WearState.UNKNOWN
+                        )
+                    }
+                    return@withLock
+                }
+
+                socket = connectedSocket
+                _state.update { it.copy(connectionState = ConnectionState.CONNECTED) }
+
+                readerJob = scope.launch {
+                    val localDecoder = BudsPacketStreamDecoder()
+                    // Perform initial Buds4 Pro info & manager handshake
+                    launch {
+                        delay(150)
+                        send(BudsProtocolEncoder.setManagerInfo(Build.VERSION.SDK_INT))
+                        delay(80)
+                        send(BudsProtocolEncoder.requestVersion())
+                        delay(80)
+                        send(BudsProtocolEncoder.requestSerialNumbers())
+                        delay(80)
+                        send(BudsProtocolEncoder.requestCradleSerial())
+                    }
+
+                    val input = connectedSocket.inputStream
+                    val readBuf = ByteArray(1024)
+                    try {
+                        while (isActive && connectedSocket.isConnected) {
+                            val count = input.read(readBuf)
+                            if (count <= 0) break
+                            val packets = localDecoder.feed(readBuf, count)
+                            for (pkt in packets) {
+                                var emittedEvent: BudsEvent? = null
+                                _state.update { cur ->
+                                    val withLog = appendLogLocked(cur, "RX", pkt)
+                                    val parsed = BudsProtocolParser.parse(pkt, withLog)
+                                    emittedEvent = parsed.event
+                                    parsed.state
+                                }
+                                emittedEvent?.let { ev ->
+                                    if (ev is BudsEvent.ExtendedStatusNeedsAck) {
+                                        launch { send(BudsProtocolEncoder.extendedStatusAck(oneUi8Plus = true)) }
+                                    } else {
+                                        _events.tryEmit(ev)
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e: IOException) {
+                        Log.w(TAG, "RFCOMM stream closed: ${e.message}")
+                    } finally {
+                        if (socket === connectedSocket) {
+                            closeSocketQuietly()
+                        } else {
+                            runCatching { connectedSocket.close() }
+                        }
+                        if (connectionGen.get() == gen) {
+                            _state.update {
+                                it.copy(
+                                    connectionState = ConnectionState.DISCONNECTED,
+                                    wearLeft = WearState.UNKNOWN,
+                                    wearRight = WearState.UNKNOWN
+                                )
                             }
                         }
                     }
                 }
-            } catch (e: IOException) {
-                Log.w(TAG, "RFCOMM stream closed: ${e.message}")
-            } finally {
-                closeSocketQuietly()
-                _state.update { it.copy(connectionState = ConnectionState.DISCONNECTED) }
             }
         }
     }
@@ -156,7 +196,7 @@ class BudsRfcommClient {
             val raw = packet.toBytes()
             activeSocket.outputStream.write(raw)
             activeSocket.outputStream.flush()
-            appendLog("TX", packet)
+            _state.update { appendLogLocked(it, "TX", packet) }
             true
         } catch (e: IOException) {
             Log.e(TAG, "RFCOMM write failed: ${e.message}")
@@ -176,29 +216,34 @@ class BudsRfcommClient {
     }
 
     fun disconnect() {
-        readerJob?.cancel()
-        closeSocketQuietly()
-        _state.update { it.copy(connectionState = ConnectionState.DISCONNECTED) }
+        connectionGen.incrementAndGet()
+        scope.launch {
+            connectMutex.withLock {
+                closeSocketQuietly()
+                readerJob?.cancelAndJoin()
+                _state.update {
+                    it.copy(
+                        connectionState = ConnectionState.DISCONNECTED,
+                        wearLeft = WearState.UNKNOWN,
+                        wearRight = WearState.UNKNOWN
+                    )
+                }
+            }
+        }
     }
 
     private fun closeSocketQuietly() {
-        try {
-            socket?.close()
-        } catch (_: Exception) {
-        }
+        runCatching { socket?.close() }
         socket = null
     }
 
-    private fun appendLog(dir: String, pkt: BudsPacket) {
+    private fun appendLogLocked(cur: BudsState, dir: String, pkt: BudsPacket): BudsState {
         val entry = ProtocolLogEntry(
             timestampMs = System.currentTimeMillis(),
             direction = dir,
             msgIdHex = "0x%02X".format(pkt.msgId.toInt() and 0xFF),
             hex = pkt.toHexString()
         )
-        _state.update { cur ->
-            val next = (cur.protocolLogs + entry).takeLast(MAX_LOG_ENTRIES)
-            cur.copy(protocolLogs = next)
-        }
+        return cur.copy(protocolLogs = (cur.protocolLogs + entry).takeLast(MAX_LOG_ENTRIES))
     }
 }

@@ -166,4 +166,25 @@ class BudsProtocolTest {
         assertEquals(base.noiseControlMode, unknownRes.state.noiseControlMode)
         assertNull(unknownRes.event)
     }
+
+    @Test
+    fun testExtendedStatus0x61ResponseDoesNotCauseAckLoop() {
+        val payload = byteArrayOf(1, 0, 95, 90, 1, 1, 0x11, 80)
+        // Incoming notification (isResponse = false) MUST request ACK
+        val notif = BudsProtocolParser.parse(
+            BudsPacket(BudsMsgIds.EXTENDED_STATUS_UPDATED, payload, isResponse = false),
+            BudsState()
+        )
+        assertTrue(notif.event is BudsEvent.ExtendedStatusNeedsAck)
+        assertEquals(95, notif.state.batteryLeft)
+        assertEquals(90, notif.state.batteryRight)
+        assertEquals(80, notif.state.batteryCase)
+
+        // Response echo (isResponse = true) MUST NOT emit ExtendedStatusNeedsAck (prevents infinite ACK loop)
+        val resp = BudsProtocolParser.parse(
+            BudsPacket(BudsMsgIds.EXTENDED_STATUS_UPDATED, payload, isResponse = true),
+            BudsState()
+        )
+        assertNull(resp.event)
+    }
 }
