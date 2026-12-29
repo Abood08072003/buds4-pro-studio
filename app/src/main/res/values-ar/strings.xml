@@ -4,4 +4,5 @@
     <string name="accessibility_service_label">التحكم الذكي لـ Buds4 Pro+</string>
     <string name="accessibility_service_description">يفعّل تخصيص اللمسات والسحب، وبروفايل الصوت لكل تطبيق، وتتبع استهلاك البطارية حسب التطبيق بجانب تطبيق سامسونج الرسمي.</string>
     <string name="notification_listener_label">قارئ الإشعارات الذكي لـ Buds4 Pro+</string>
+    <string name="widget_description">يعرض بطارية Galaxy Buds4 Pro والوقت المتبقي وتبديل مخرج الصوت.</string>
 </resources>
