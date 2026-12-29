@@ -10,31 +10,56 @@ import com.abood.buds4pro.data.BudsAction
 import com.abood.buds4pro.data.GestureSlot
 
 /**
- * Optional AccessibilityService allowing users to remap Single Pinch, Double Pinch,
- * Triple Pinch, and Swipe Up / Swipe Down (volume key events) to any BudsAction.
- * Passes events through untouched when mapped to BudsAction.Default.
+ * Companion AccessibilityService powering three zero-conflict features alongside Samsung's official app:
+ *   1. Custom Touch / Pinch & Swipe Remapping (when touchRemapEnabled is ON)
+ *   2. Per-App Smart Volume Profiles (reacts immediately to TYPE_WINDOW_STATE_CHANGED)
+ *   3. Accurate foreground app attribution for the One UI 7 "Usage by apps and features" battery chart
  */
 class TouchRemapAccessibilityService : AccessibilityService() {
     companion object {
-        private const val TAG = "TouchRemapA11y"
+        private const val TAG = "CompanionA11y"
         @Volatile
         var isServiceRunning: Boolean = false
             private set
+
+        private val IGNORED_PACKAGES = setOf(
+            "com.android.systemui",
+            "com.sec.android.app.launcher",
+            "com.samsung.android.honeyboard",
+            "com.google.android.inputmethod.latin",
+            "android"
+        )
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         isServiceRunning = true
-        Log.i(TAG, "TouchRemapAccessibilityService connected")
+        Log.i(TAG, "Companion AccessibilityService connected")
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg.isBlank() || pkg in IGNORED_PACKAGES) return
+
+        val app = runCatching { BudsApplication.instance }.getOrNull() ?: return
+        val connected = app.smepMonitor.state.value.isConnected
+
+        // Update foreground app for Per-App Battery Usage tracking
+        val label = resolveAppLabel(pkg)
+        app.smepMonitor.currentForegroundAppPkg = pkg
+        app.smepMonitor.currentForegroundAppLabel = label
+
+        // Apply Per-App Smart Volume Profiles if enabled
+        app.perAppVolume.onForegroundAppChanged(pkg, connected)
+    }
 
     override fun onInterrupt() = Unit
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val app = runCatching { BudsApplication.instance }.getOrNull() ?: return false
-        if (!app.rfcomm.state.value.isConnected) return false
+        if (!app.preferences.settings.value.touchRemapEnabled) return false
+        if (!app.smepMonitor.state.value.isConnected) return false
 
         val slot = when (event.keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
@@ -54,10 +79,17 @@ class TouchRemapAccessibilityService : AccessibilityService() {
         }
 
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            Log.i(TAG, "Intercepted $slot -> ${mapped.key}")
+            Log.i(TAG, "Remapped $slot -> ${mapped.key}")
             app.actionExecutor.execute(mapped)
         }
         return true
+    }
+
+    private fun resolveAppLabel(packageName: String): String {
+        return runCatching {
+            val info = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(packageName.substringAfterLast('.'))
     }
 
     override fun onUnbind(intent: Intent?): Boolean {

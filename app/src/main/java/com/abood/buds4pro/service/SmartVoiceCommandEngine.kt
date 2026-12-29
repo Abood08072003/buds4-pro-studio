@@ -10,7 +10,7 @@ import android.media.MediaRecorder
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.abood.buds4pro.data.BudsPreferencesRepository
-import com.abood.buds4pro.protocol.BudsState
+import com.abood.buds4pro.telemetry.BudsTelemetryState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,11 +27,10 @@ import kotlin.math.sqrt
 /**
  * Zero-Ducking Smart In-Ear Custom Voice Command Engine.
  *
- * Uses raw AudioRecord (AudioSource.VOICE_RECOGNITION) on the phone microphone with:
- *   - ZERO AudioManager.requestAudioFocus() -> Spotify/YouTube NEVER ducks or pauses!
- *   - ZERO Bluetooth SCO/HFP switching -> SSC 24-bit/48kHz stays 100% intact!
- *   - Strict wear-state & call gating -> only active while at least one earbud is worn in-ear
- *     and not in a phone call.
+ * Uses raw AudioRecord (VOICE_RECOGNITION) on the phone microphone with:
+ *   - ZERO AudioFocus requests -> Spotify/YouTube NEVER ducks or pauses!
+ *   - ZERO Bluetooth SCO switching -> SSC 24-bit/48kHz audio stays 100% intact!
+ *   - Strict wear-state gating via live Samsung SMEP telemetry (only active while worn in-ear and not in a call).
  */
 class SmartVoiceCommandEngine(
     private val context: Context,
@@ -41,11 +40,11 @@ class SmartVoiceCommandEngine(
     companion object {
         private const val TAG = "SmartVoiceEngine"
         private const val SAMPLE_RATE = 16000
-        private const val CHUNK_SAMPLES = 1600 // 100ms chunks
-        private const val MAX_UTTERANCE_SAMPLES = 36000 // 2.25s max phrase
-        private const val MIN_UTTERANCE_SAMPLES = 4800 // 0.30s min phrase
+        private const val CHUNK_SAMPLES = 1600
+        private const val MAX_UTTERANCE_SAMPLES = 36000
+        private const val MIN_UTTERANCE_SAMPLES = 4800
         private const val SPEECH_START_RMS = 900.0
-        private const val SPEECH_END_SILENCE_CHUNKS = 4 // 400ms trailing silence
+        private const val SPEECH_END_SILENCE_CHUNKS = 4
         private const val TRIGGER_COOLDOWN_MS = 1400L
 
         fun shouldListen(
@@ -67,28 +66,25 @@ class SmartVoiceCommandEngine(
     private val _lastMatchedPhrase = MutableStateFlow<String?>(null)
     val lastMatchedPhrase: StateFlow<String?> = _lastMatchedPhrase.asStateFlow()
 
-    fun updateEligibility(budsState: BudsState, inCall: Boolean) {
+    fun updateEligibility(telemetry: BudsTelemetryState, inCall: Boolean) {
         val enabled = prefs.settings.value.smartInEarVoiceEnabled
         val hasTemplates = prefs.settings.value.customVoiceCommands.any { it.enabled && it.voiceTemplates.isNotEmpty() }
+        // If wear state is available via SMEP, require in-ear; if unavailable on non-Samsung devices, require connected
+        val wornOrUnknown = if (telemetry.hasValidWearState) telemetry.isAnyInEar else true
         val eligible = hasTemplates && shouldListen(
             enabled = enabled,
-            isConnected = budsState.isConnected,
-            leftInEar = budsState.wearLeft.wireValue == 1,
-            rightInEar = budsState.wearRight.wireValue == 1,
+            isConnected = telemetry.isConnected,
+            leftInEar = wornOrUnknown,
+            rightInEar = false,
             inCall = inCall
         )
-        if (eligible) {
-            startListening()
-        } else {
-            stop()
-        }
+        if (eligible) startListening() else stop()
     }
 
     @SuppressLint("MissingPermission")
     private fun startListening() {
         if (listenJob?.isActive == true) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "RECORD_AUDIO permission missing; skipping smart voice listener")
             return
         }
 
@@ -125,8 +121,6 @@ class SmartVoiceCommandEngine(
             try {
                 recorder.startRecording()
                 _isListening.value = true
-                Log.i(TAG, "Zero-ducking smart in-ear listener ACTIVE")
-
                 while (isActive) {
                     val read = recorder.read(chunk, 0, CHUNK_SAMPLES)
                     if (read <= 0) continue
@@ -143,11 +137,7 @@ class SmartVoiceCommandEngine(
                         for (i in 0 until read) {
                             if (utterance.size < MAX_UTTERANCE_SAMPLES) utterance.add(chunk[i])
                         }
-                        if (rms < SPEECH_START_RMS * 0.65) {
-                            silenceCount++
-                        } else {
-                            silenceCount = 0
-                        }
+                        if (rms < SPEECH_START_RMS * 0.65) silenceCount++ else silenceCount = 0
                         if (silenceCount >= SPEECH_END_SILENCE_CHUNKS || utterance.size >= MAX_UTTERANCE_SAMPLES) {
                             capturing = false
                             if (utterance.size >= MIN_UTTERANCE_SAMPLES) {
@@ -161,7 +151,6 @@ class SmartVoiceCommandEngine(
                                     if (matched != null) {
                                         lastTriggerMs = now
                                         _lastMatchedPhrase.value = matched.phrase
-                                        Log.i(TAG, "Matched custom voice command: ${matched.phrase}")
                                         actionExecutor.execute(matched.action)
                                     }
                                 }
@@ -176,14 +165,10 @@ class SmartVoiceCommandEngine(
                 _isListening.value = false
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
-                Log.i(TAG, "Zero-ducking smart in-ear listener STOPPED")
             }
         }
     }
 
-    /**
-     * Records a 2.0-second voice sample for enrolling a new custom Arabic/English voice command.
-     */
     @SuppressLint("MissingPermission")
     suspend fun recordEnrollmentSample(durationMs: Long = 2000L): List<FloatArray>? = withContext(Dispatchers.IO) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -210,7 +195,6 @@ class SmartVoiceCommandEngine(
                 minBuf
             )
         } catch (e: Exception) {
-            Log.e(TAG, "Enrollment AudioRecord creation failed: ${e.message}")
             if (wasListening) startListening()
             return@withContext null
         }

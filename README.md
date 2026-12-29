@@ -1,39 +1,34 @@
-# Buds4 Pro Studio (`Buds4 Pro`)
+# Buds4 Pro+ Companion (v2.0)
 
-An open-source, pixel-authentic **One UI 7** Jetpack Compose controller for **Samsung Galaxy Buds4 Pro**, unlocking hidden firmware features on older Samsung Galaxy phones (such as **Galaxy S21 Ultra / One UI 7.0**) while preserving full parity with Samsung's official manager and adding deep power-user controls.
+An open-source **Samsung One UI 7** companion app for **Galaxy Buds4 Pro (`SM-R640`)** that works peacefully alongside Samsung's official `Galaxy Buds4 Pro` plugin (`com.samsung.accessory.budsunitemgr`) with **zero Bluetooth RFCOMM conflicts** and **zero root required**.
 
-تطبيق مفتوح المصدر بواجهة **One UI 7** مطابقة للتطبيق الرسمي للتحكم الكامل بسماعة **Samsung Galaxy Buds4 Pro**، يفتح المميزات المخفية على الهواتف الأقدم (مثل Galaxy S21 Ultra) ويضيف تخصيصاً شاملاً للمسات والأوامر الصوتية وتوجيه الصوت التلقائي.
-
----
-
-## Features / المميزات
-
-### Official Buds4 Pro Parity (Direct Bluetooth RFCOMM `B4A9D6A0-B2E3-4E40-976D-A69F167EA895`)
-- **One UI 7 Dark OLED (`#010101`) & Light (`#F1F1F3`) UI** with full **English & Arabic (RTL)** support and original Compose Canvas Buds4 Pro artwork.
-- **Live Telemetry:** Left, Right, and Case battery levels, charging state, in-ear wear detection, serial numbers, firmware version, and live Bluetooth Audio Codec badge (`SSC • 24-bit / 48 kHz`).
-- **Noise Controls:** 4-mode circular bar (`Off`, `Ambient sound`, `Adaptive`, `Active noise canceling`), 5-level ANC & Ambient sliders, Adaptive sensitivity, Voice Detect (`0x7A`), Siren Detect (`0xDE`), and One-Earbud ANC (`0x6F`).
-- **Sound Quality & Effects:** 6 EQ presets + **9-Band Custom Equalizer** (`63 Hz`–`16 kHz`), Adjust Sound to Fit (`0xDA`), Boost Dialogue & Loudness Normalization (`0x6A`), 360 Audio, and dynamic hardware-aware **UHQ 96 kHz & Auracast** gating (cleanly explained on BT 5.2 / S21 Ultra, automatically unlocked on supported S23+ / BT 5.3+ hardware).
-- **Calls, Accessibility & Labs:** Ambient sound during calls / Sidetone (`0x8B`), In-ear call routing (`0x6E`), Hearing Enhancements (`0x8F`) + L/R Sound Balance, Neck Stretch Reminders (`0xC9`), Gaming Mode (`0x87`), Seamless Connection (`0xAF`), Earbud Fit Test (`0x9E`), and Find My Earbuds (`0xA0`/`0xA1` + L/R mute).
-
-### Unlocked & Power-User Enhancements
-- **Unlocked Hardware Head Gestures (`MSG_ID_HEAD_GESTURE 0xE7`):** Enables native firmware Nod-Yes / Shake-No detection on One UI 7 phones (bypassing Samsung's `isSupportUI8` UI gate) for cellular calls, WhatsApp/Telegram VoIP calls, Clock alarms, and custom actions.
-- **Full Touch & Pinch Remapping:** Direct firmware `0x92`/`0x93` Pinch & Hold custom actions (zero assistant hijacking) + optional Accessibility remapping for Single, Double, Triple Pinch, and Swipe Up/Down to any earbud action or installed app.
-- **Zero-Ducking Smart In-Ear Custom Voice Commands:** Add unlimited Arabic or English voice commands inside the exact `Voice commands` screen using raw `AudioRecord` + local offline MFCC/DTW voiceprint matching — **zero `AudioFocus` request, zero Bluetooth SCO switch, zero music ducking**, strictly active while worn in-ear.
-- **Auto Wear-Based Audio Routing (Toggleable):** Automatically routes audio to Buds4 Pro while worn and switches to the phone speaker when both earbuds are removed.
-- **System Integration & Official App Coexistence:** Quick Settings Tile, One UI 7 Home Screen Widget, low-power Samsung BLE (`0x0075`) Case-Open Pop-up overlay, live RFCOMM Hex Protocol Inspector, and a 1-tap Shizuku toggle to safely pause/restore `com.samsung.accessory.budsunitemgr` without uninstalling it.
+تطبيق مُكمّل مفتوح المصدر بواجهات **One UI 7** رسمية لسماعة **Galaxy Buds4 Pro** يعمل بسلام تام بجانب تطبيق سامسونج الرسمي بدون أي تعارض بلوتوث وبدون روت.
 
 ---
 
-## Verified Buds4 Pro RFCOMM Protocol Summary
-
-| Frame Field | Specification |
-| :--- | :--- |
-| RFCOMM Service UUID | `B4A9D6A0-B2E3-4E40-976D-A69F167EA895` |
-| Packet Envelope | `0xFD` (SOM) + 16-bit LE Header (`len` + `isResponse` + `isFragment`) + `msgId` + `payload` + `CRC16-CCITT` (LE, `init=0x0000`, `poly=0x1021`) + `0xDD` (EOM) |
-| Key Verified IDs | `0x60`/`0x61` Status, `0x78` Noise Controls, `0x83`/`0x84` ANC/Ambient Level, `0x86`/`0x85` EQ, `0x90`/`0x92`/`0x93` Touch & Custom Hold, `0xE7` Head Gestures, `0x64` Hot Voice Commands, `0x87` Gaming Mode |
+## Why Companion Mode (v2.0)?
+- **Official Samsung App stays 100% active:** Keep official ANC/Ambient/Adaptive, Equalizer, Fit Test, Quick Panel SoundCraft, Pop-up, and Firmware Updates untouched.
+- **Zero-Conflict Live Telemetry via Samsung SMEP:** Reads live Left/Right/Case battery, In-Ear / Out-of-Ear / In-Case wear sensors, and active noise control mode directly from Samsung's SMEP metadata (`BluetoothDevice.semGetMetadata` + optional Shizuku SMEP history backfill) without opening RFCOMM.
 
 ---
 
-## License
+## Features (Every Feature Individually Toggleable ON/OFF)
+1. **One UI 7 Battery & Usage Tracker (`Since last charge`):**
+   - `Used X% in Y h Z m`, `In-ear active time`, `Connected idle time`, L/R/Case status, and drain rate (`%/hr`).
+   - Authentic One UI 7 Battery Area Chart (`⚡100` start badge, vertical "now" marker, projected remaining battery tail, `X h Y m left`, tap-to-inspect points).
+   - `Usage by apps and features`: tracks listening time & estimated battery `%` per app (YouTube, WhatsApp, PUBG MOBILE, etc.).
+   - Automatically backfills the latest charge cycle from Samsung's SMEP history when Shizuku is granted.
+2. **Auto Wear-Based Audio Routing:** Automatically routes audio to Buds4 Pro while worn in-ear and switches to Phone Speaker when both buds are removed (1.5s anti-flap debounce + 1-tap manual override).
+3. **Full Touch Controls Remapping:** Customize Single Pinch, Double Pinch, Triple Pinch, Swipe Up, and Swipe Down via Accessibility.
+4. **Zero-Ducking Custom Voice Commands (Arabic & English):** Raw `AudioRecord` + local MFCC/DTW voiceprint matching — zero `AudioFocus` and zero Bluetooth SCO switch so `SSC 24-bit/48kHz` music never ducks.
+5. **Smart Battery Alerts & Health:** Low-battery threshold (`10%–40%`), Full charge (`100%`), L/R imbalance (`>=15%`), and optional in-ear TTS announcements.
+6. **Per-App Smart Volume Profiles:** Save preferred Buds volume per app (e.g. YouTube, PUBG, Spotify), applied automatically on launch and restored on exit.
+7. **Smart Arabic/English Notification Reader:** Speaks sender & message aloud **only while wearing at least one earbud** and not in a call.
+8. **Anti-Loss Disconnect Alert:** Immediate high-priority alert & vibration if Buds4 Pro disconnect unexpectedly while outside the charging case.
+9. **One UI 7 Home Screen Widget + Quick Settings Tile + 1-Tap Official App Launcher.**
 
-MIT License — see [LICENSE](LICENSE). All artwork and code are 100% original clean-room implementations.
+---
+
+## Build & License
+- Built automatically with unit tests + R8 release minification via GitHub Actions (`.github/workflows/android-release.yml`).
+- Licensed under the **MIT License**.

@@ -1,6 +1,5 @@
 package com.abood.buds4pro.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,500 +19,396 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SpeakerPhone
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.abood.buds4pro.R
-import com.abood.buds4pro.data.AppSettingsState
-import com.abood.buds4pro.data.BudsAction
-import com.abood.buds4pro.data.GestureSlot
-import com.abood.buds4pro.protocol.BudsProtocolEncoder
-import com.abood.buds4pro.protocol.BudsRfcommClient
-import com.abood.buds4pro.protocol.BudsState
-import com.abood.buds4pro.protocol.ConnectionState
-import com.abood.buds4pro.protocol.NoiseControlMode
-import com.abood.buds4pro.protocol.PinchHoldPreset
-import com.abood.buds4pro.service.DeviceCapabilities
+import com.abood.buds4pro.BudsApplication
+import com.abood.buds4pro.data.AudioRouteTarget
+import com.abood.buds4pro.service.OfficialAppCoexistence
+import com.abood.buds4pro.telemetry.formatDurationShort
 import com.abood.buds4pro.ui.components.Buds4ProHeroArtwork
 import com.abood.buds4pro.ui.components.OneUiCard
 import com.abood.buds4pro.ui.components.OneUiDivider
 import com.abood.buds4pro.ui.components.OneUiNavRow
-import com.abood.buds4pro.ui.components.OneUiNoiseControlBar
 import com.abood.buds4pro.ui.components.OneUiSectionHeader
-import com.abood.buds4pro.ui.components.OneUiSliderRow
 import com.abood.buds4pro.ui.components.OneUiSplitSwitchRow
+import com.abood.buds4pro.ui.components.OneUiStatusDot
 import com.abood.buds4pro.ui.theme.LocalOneUiColors
 import java.util.Locale
 
+/**
+ * Buds4 Pro+ Companion v2.0 Home Screen.
+ * Authentic One UI 7 layout running peacefully alongside Samsung's official Buds Unite app
+ * via zero-conflict Samsung SMEP telemetry — featuring Battery Usage, Auto Wear Routing,
+ * Touch Remap, Zero-Ducking Voice Commands, and all 5 individually toggleable smart features.
+ */
 @Composable
 fun HomeScreen(
-    budsState: BudsState,
-    appSettings: AppSettingsState,
-    capabilities: DeviceCapabilities,
-    rfcomm: BudsRfcommClient,
-    onReconnect: () -> Unit,
-    onPauseOfficialApp: () -> Unit,
-    onNavigate: (String) -> Unit
+    onOpenBatteryUsage: () -> Unit,
+    onOpenAudioRouting: () -> Unit,
+    onOpenTouchControls: () -> Unit,
+    onOpenVoiceCommands: () -> Unit,
+    onOpenBatteryAlerts: () -> Unit,
+    onOpenPerAppVolume: () -> Unit,
+    onOpenNotificationReader: () -> Unit,
+    onOpenAntiLoss: () -> Unit,
+    onOpenAppSettings: () -> Unit
 ) {
     val c = LocalOneUiColors.current
+    val context = LocalContext.current
+    val app = BudsApplication.instance
+    val telemetry by app.smepMonitor.state.collectAsState()
+    val usage by app.smepMonitor.usageSummary.collectAsState()
+    val settings by app.preferences.settings.collectAsState()
     val isArabic = Locale.getDefault().language == "ar"
-    var menuExpanded by remember { mutableStateOf(false) }
-
-    val displayName = remember(budsState.deviceName, appSettings.lastDeviceName) {
-        val raw = budsState.deviceName.ifBlank { appSettings.lastDeviceName }
-        // Wrap naturally like official Samsung One UI header ("Abdulrahman\nSultan's Buds4 Pro")
-        val idx = raw.indexOf(' ')
-        if (idx in 4..18 && raw.length > 20) {
-            raw.substring(0, idx) + "\n" + raw.substring(idx + 1)
-        } else {
-            raw
-        }
-    }
-
-    val batteryL = if (budsState.batteryLeft >= 0) "${budsState.batteryLeft}%" else "—"
-    val batteryR = if (budsState.batteryRight >= 0) "${budsState.batteryRight}%" else "—"
-    val batteryCase = if (budsState.batteryCase >= 0) "${budsState.batteryCase}%" else "—"
-    val budsBatLabel = if (budsState.batteryLeft >= 0 && budsState.batteryLeft == budsState.batteryRight) {
-        "L • R $batteryL"
-    } else {
-        "L $batteryL • R $batteryR"
-    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to c.background,
-                        0.22f to c.spotlightTop.copy(alpha = 0.55f),
-                        0.45f to c.background,
-                        1.0f to c.background
-                    )
-                )
-            )
+            .background(c.background)
             .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Top Header matching official Buds4 Pro screen
-        Row(
+        // One UI 7 Header Backdrop with Radial Glow + Buds4 Pro Artwork
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 24.dp, end = 10.dp, top = 16.dp),
-            verticalAlignment = Alignment.Top
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(c.spotlightTop.copy(alpha = 0.55f), c.background)
+                    )
+                )
+                .statusBarsPadding()
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = displayName,
-                    color = c.textPrimary,
-                    fontSize = 29.sp,
-                    lineHeight = 35.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Headphones,
-                        contentDescription = null,
-                        tint = c.textSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = budsBatLabel,
-                        color = c.textSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "  |  ",
-                        color = c.divider,
-                        fontSize = 14.sp
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.BatteryChargingFull,
-                        contentDescription = null,
-                        tint = c.textSecondary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = batteryCase,
-                        color = c.textSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            IconButton(onClick = { onNavigate("search") }) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = c.textPrimary
-                )
-            }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "More",
-                        tint = c.textPrimary
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 10.dp, top = 16.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(if (isArabic) "إعادة الاتصال بالسماعة" else "Reconnect earbuds") },
-                        onClick = {
-                            menuExpanded = false
-                            onReconnect()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (isArabic) "إعدادات التطبيق والتعايش" else "App settings & Shizuku") },
-                        onClick = {
-                            menuExpanded = false
-                            onNavigate("app_settings")
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (isArabic) "فاحص البروتوكول RFCOMM" else "Protocol Inspector") },
-                        onClick = {
-                            menuExpanded = false
-                            onNavigate("protocol_inspector")
-                        }
-                    )
-                }
-            }
-        }
-
-        // Hero Galaxy Buds4 Pro Artwork
-        Buds4ProHeroArtwork(
-            leftConnected = budsState.batteryLeft != 0,
-            rightConnected = budsState.batteryRight != 0
-        )
-
-        // Subtle Connection / Conflict Banner (only visible when not connected)
-        AnimatedVisibility(visible = budsState.connectionState != ConnectionState.CONNECTED) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        if (budsState.connectionState == ConnectionState.CONFLICT_WITH_OFFICIAL_APP)
-                            Color(0xFF332211) else c.cardElevated
-                    )
-                    .clickable {
-                        if (budsState.connectionState == ConnectionState.CONFLICT_WITH_OFFICIAL_APP) {
-                            onPauseOfficialApp()
-                        } else {
-                            onReconnect()
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = telemetry.deviceName,
+                            color = c.textPrimary,
+                            fontSize = 27.sp,
+                            lineHeight = 33.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OneUiStatusDot(active = telemetry.isConnected)
+                            Spacer(Modifier.width(7.dp))
+                            val batText = if (telemetry.isConnected) {
+                                val l = if (telemetry.batteryLeft >= 0) "${telemetry.batteryLeft}%" else "--"
+                                val r = if (telemetry.batteryRight >= 0) "${telemetry.batteryRight}%" else "--"
+                                val casePart = if (telemetry.batteryCase >= 0) "  |  Case ${telemetry.batteryCase}%" else ""
+                                "L $l · R $r$casePart"
+                            } else {
+                                if (isArabic) "غير متصلة — بانتظار البلوتوث" else "Disconnected — waiting for Buds"
+                            }
+                            Text(
+                                text = batText,
+                                color = c.textSecondary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = null,
-                        tint = c.accentBlue,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        val title = when (budsState.connectionState) {
-                            ConnectionState.CONNECTING ->
-                                if (isArabic) "جارٍ الاتصال عبر RFCOMM…" else "Connecting via RFCOMM…"
-                            ConnectionState.CONFLICT_WITH_OFFICIAL_APP ->
-                                if (isArabic) "تطبيق سامسونج يشغل القناة — اضغط لتجميده مؤقتاً"
-                                else "Official plugin holds RFCOMM — tap to pause via Shizuku"
-                            else ->
-                                if (isArabic) "غير متصل — اضغط للاتصال بـ Buds4 Pro"
-                                else "Disconnected — tap to connect Buds4 Pro"
-                        }
-                        Text(title, color = c.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            text = capabilities.activeCodecLabel,
-                            color = c.textSecondary,
-                            fontSize = 12.sp
+
+                    IconButton(onClick = { app.smepMonitor.refreshAsync(includeHistory = true) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            tint = c.textPrimary
+                        )
+                    }
+                    IconButton(onClick = onOpenAppSettings) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = c.textPrimary
                         )
                     }
                 }
+
+                // Live Wear / Noise / Route Status Chips
+                if (telemetry.isConnected) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val wearChip = when {
+                            telemetry.isBothInEar -> if (isArabic) "داخل الأذنين" else "Both in ear"
+                            telemetry.isAnyInEar -> if (isArabic) "أذن واحدة" else "1 bud in ear"
+                            telemetry.hasValidWearState -> if (isArabic) "خارج الأذن" else "Out of ear"
+                            else -> if (isArabic) "متصلة" else "Connected"
+                        }
+                        StatusChip(
+                            text = wearChip,
+                            accent = telemetry.isAnyInEar
+                        )
+                        if (telemetry.noiseMode.wireValue >= 0) {
+                            StatusChip(
+                                text = if (isArabic) telemetry.noiseMode.labelAr else telemetry.noiseMode.labelEn,
+                                accent = false
+                            )
+                        }
+                    }
+                }
+
+                Buds4ProHeroArtwork(
+                    leftConnected = telemetry.isConnected && (telemetry.batteryLeft >= 0 || !telemetry.hasValidWearState),
+                    rightConnected = telemetry.isConnected && (telemetry.batteryRight >= 0 || !telemetry.hasValidWearState)
+                )
             }
         }
 
-        // Card 1: Noise Controls (Exact One UI 7 4-button bar + Dynamic Sliders + Auto Switch)
-        OneUiCard {
-            OneUiNoiseControlBar(
-                selectedMode = budsState.noiseControlMode,
-                onSelectMode = { mode ->
-                    rfcomm.sendAsync(BudsProtocolEncoder.setNoiseControl(mode)) {
-                        it.copy(noiseControlMode = mode)
+        // Quick 2-Action Bar: Switch Audio Output + Open Official Samsung App
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val isSpeaker = telemetry.currentRoute == AudioRouteTarget.PHONE_SPEAKER
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (isSpeaker) c.accentBlue.copy(alpha = 0.22f) else c.cardSurface)
+                    .clickable {
+                        val next = app.audioRouter.toggleManualRoute()
+                        app.smepMonitor.updateCurrentRoute(next)
                     }
-                }
-            )
-
-            AnimatedVisibility(visible = budsState.noiseControlMode == NoiseControlMode.ANC) {
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (isSpeaker) Icons.Rounded.SpeakerPhone else Icons.Rounded.Headphones,
+                    contentDescription = null,
+                    tint = c.accentBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
                 Column {
-                    OneUiDivider()
-                    OneUiSliderRow(
-                        title = if (isArabic) "مستوى إلغاء الضوضاء النشط" else "Active noise canceling level",
-                        value = budsState.ancLevel,
-                        range = 0..4,
-                        lowLabel = if (isArabic) "منخفض" else "Low",
-                        highLabel = if (isArabic) "عالي" else "High",
-                        onValueChange = { lvl ->
-                            rfcomm.sendAsync(BudsProtocolEncoder.setAncLevel(lvl)) {
-                                it.copy(ancLevel = lvl)
-                            }
-                        }
+                    Text(
+                        text = if (isSpeaker) {
+                            if (isArabic) "سماعة الهاتف" else "Phone speaker"
+                        } else {
+                            if (isArabic) "صوت السماعة" else "Buds audio"
+                        },
+                        color = c.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isArabic) "اضغط للتبديل" else "Tap to switch",
+                        color = c.textSecondary,
+                        fontSize = 11.5.sp
                     )
                 }
             }
 
-            AnimatedVisibility(visible = budsState.noiseControlMode == NoiseControlMode.AMBIENT) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(c.cardSurface)
+                    .clickable { OfficialAppCoexistence.openOfficialBudsApp(context) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = c.accentBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
                 Column {
-                    OneUiDivider()
-                    OneUiSliderRow(
-                        title = if (isArabic) "مستوى الصوت المحيطي" else "Ambient sound volume",
-                        value = budsState.ambientLevel,
-                        range = 0..4,
-                        lowLabel = if (isArabic) "منخفض" else "Low",
-                        highLabel = if (isArabic) "عالي" else "High",
-                        onValueChange = { lvl ->
-                            rfcomm.sendAsync(BudsProtocolEncoder.setAmbientLevel(lvl)) {
-                                it.copy(ambientLevel = lvl)
-                            }
-                        }
+                    Text(
+                        text = if (isArabic) "التطبيق الرسمي" else "Official app",
+                        color = c.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (isArabic) "العزل والمعادل" else "ANC, EQ & Updates",
+                        color = c.textSecondary,
+                        fontSize = 11.5.sp
                     )
                 }
             }
-
-            OneUiDivider()
-
-            val autoSwitchSub = buildList {
-                if (budsState.voiceDetectEnabled) add(if (isArabic) "اكتشاف الصوت" else "Voice detect")
-                if (budsState.sirenDetectEnabled) add(if (isArabic) "صفارات الإنذار" else "Siren detect")
-            }.joinToString(" • ").ifBlank { stringResource(R.string.off) }
-
-            OneUiNavRow(
-                title = stringResource(R.string.auto_switch_ambient),
-                subtitle = autoSwitchSub,
-                subtitleHighlight = budsState.voiceDetectEnabled || budsState.sirenDetectEnabled,
-                onClick = { onNavigate("noise_detail") }
-            )
         }
 
-        Spacer(Modifier.height(14.dp))
+        // Section 1: Battery & Usage (One UI 7 Since Last Charge)
+        OneUiSectionHeader(if (isArabic) "البطارية ووقت الاستخدام" else "Battery & usage")
 
-        // Card 2: Media controls (Exact official split-switch card)
         OneUiCard {
-            val customPinchCount = listOf(
-                GestureSlot.SINGLE_PINCH,
-                GestureSlot.DOUBLE_PINCH,
-                GestureSlot.TRIPLE_PINCH,
-                GestureSlot.SWIPE_UP,
-                GestureSlot.SWIPE_DOWN
-            ).count { (appSettings.touchMappings[it] ?: BudsAction.Default) !is BudsAction.Default }
-
-            val mediaSub = if (customPinchCount > 0) {
-                if (isArabic) "ضغط • سحب • $customPinchCount مخصصة"
-                else "Pinch • Swipe • $customPinchCount custom"
+            val usageSubtitle = if (usage.currentPercent in 0..100) {
+                val dur = formatDurationShort(usage.elapsedMillis, isArabic)
+                val rem = formatDurationShort(usage.estimatedRemainingMillis, isArabic)
+                if (isArabic) "استُخدم ${usage.usedPercent}% خلال $dur • متبقي $rem"
+                else "Used ${usage.usedPercent}% in $dur • $rem left"
             } else {
-                stringResource(R.string.media_controls_sub)
+                if (isArabic) "منحنى استهلاك البطارية ووقت كل تطبيق" else "Battery drain graph & per-app listening time"
             }
-
             OneUiSplitSwitchRow(
-                title = stringResource(R.string.media_controls),
-                subtitle = mediaSub,
-                subtitleHighlight = customPinchCount > 0,
-                checked = budsState.mediaControlsEnabled,
-                onRowClick = { onNavigate("media_controls") },
-                onCheckedChange = { enabled ->
-                    rfcomm.sendAsync(BudsProtocolEncoder.setLockTouchpad(!enabled)) {
-                        it.copy(mediaControlsEnabled = enabled)
-                    }
-                }
-            )
-        }
-
-        // Section: Pinch and hold controls (Exact official Left / Right card)
-        OneUiSectionHeader(stringResource(R.string.pinch_and_hold_controls))
-        OneUiCard {
-            val leftCustom = appSettings.touchMappings[GestureSlot.PINCH_HOLD_LEFT]
-            val leftLabel = if (budsState.pinchHoldLeft == PinchHoldPreset.CUSTOM_ACTION && leftCustom != null) {
-                if (isArabic) leftCustom.labelAr else leftCustom.labelEn
-            } else {
-                if (isArabic) budsState.pinchHoldLeft.labelAr else budsState.pinchHoldLeft.labelEn
-            }
-
-            val rightCustom = appSettings.touchMappings[GestureSlot.PINCH_HOLD_RIGHT]
-            val rightLabel = if (budsState.pinchHoldRight == PinchHoldPreset.CUSTOM_ACTION && rightCustom != null) {
-                if (isArabic) rightCustom.labelAr else rightCustom.labelEn
-            } else {
-                if (isArabic) budsState.pinchHoldRight.labelAr else budsState.pinchHoldRight.labelEn
-            }
-
-            OneUiSplitSwitchRow(
-                title = stringResource(R.string.left),
-                subtitle = leftLabel,
-                subtitleHighlight = true,
-                checked = budsState.pinchHoldLeftEnabled,
-                onRowClick = { onNavigate("pinch_hold_left") },
-                onCheckedChange = { checked ->
-                    rfcomm.updateState { it.copy(pinchHoldLeftEnabled = checked) }
-                }
+                title = if (isArabic) "منذ آخر شحن" else "Since last charge",
+                subtitle = usageSubtitle,
+                subtitleHighlight = usage.currentPercent in 0..100,
+                checked = settings.batteryTrackingEnabled,
+                onRowClick = onOpenBatteryUsage,
+                onCheckedChange = { app.preferences.setBatteryTrackingEnabled(it) }
             )
             OneUiDivider()
             OneUiSplitSwitchRow(
-                title = stringResource(R.string.right),
-                subtitle = rightLabel,
-                subtitleHighlight = true,
-                checked = budsState.pinchHoldRightEnabled,
-                onRowClick = { onNavigate("pinch_hold_right") },
-                onCheckedChange = { checked ->
-                    rfcomm.updateState { it.copy(pinchHoldRightEnabled = checked) }
-                }
-            )
-        }
-
-        // Section: Call controls, Head gestures (Unlocked!), Voice commands
-        OneUiSectionHeader(stringResource(R.string.call_controls))
-        OneUiCard {
-            OneUiNavRow(
-                title = stringResource(R.string.call_controls),
-                subtitle = if (budsState.sidetoneEnabled) {
-                    if (isArabic) "الصوت المحيطي أثناء المكالمات مفعّل" else "Ambient sound during calls on"
+                title = if (isArabic) "تنبيهات البطارية الذكية" else "Smart battery alerts",
+                subtitle = if (isArabic) {
+                    "انخفاض ${settings.lowBatteryThreshold}% • اكتمال الشحن • توازن اليسار/اليمين"
                 } else {
-                    if (isArabic) "الضغط للرد وإنهاء المكالمات" else "Pinch to answer or end calls"
+                    "Low ${settings.lowBatteryThreshold}% • Full charge • L/R balance"
                 },
-                onClick = { onNavigate("call_controls") }
+                checked = settings.batteryAlertsEnabled,
+                onRowClick = onOpenBatteryAlerts,
+                onCheckedChange = { app.preferences.setBatteryAlertsEnabled(it) }
+            )
+        }
+
+        // Section 2: Smart Audio & Controls
+        OneUiSectionHeader(if (isArabic) "التحكم الذكي والصوت" else "Smart audio & controls")
+
+        OneUiCard {
+            OneUiSplitSwitchRow(
+                title = if (isArabic) "توجيه الصوت حسب الارتداء" else "Auto wear audio routing",
+                subtitle = if (isArabic) "في الأذن ← السماعة • خارج الأذن ← الهاتف" else "In-ear → Buds • Out of ear → Phone speaker",
+                subtitleHighlight = settings.autoRouteAudioByWear,
+                checked = settings.autoRouteAudioByWear,
+                onRowClick = onOpenAudioRouting,
+                onCheckedChange = {
+                    app.preferences.setAutoRouteAudioByWear(it)
+                    app.audioRouter.onTelemetryUpdated(telemetry)
+                }
             )
             OneUiDivider()
+            val mappedCount = settings.touchMappings.size
             OneUiSplitSwitchRow(
-                title = stringResource(R.string.head_gestures),
-                subtitle = if (budsState.headGestureEnabled) {
-                    if (isArabic) "إيماء للرد • هزّ للرفض (مفتوح عبر 0xE7)" else "Nod yes • Shake no (Unlocked 0xE7)"
+                title = if (isArabic) "تخصيص اللمسات الكامل" else "Custom touch controls",
+                subtitle = if (isArabic) {
+                    if (mappedCount > 0) "$mappedCount إيماءات مخصصة" else "ضغطة • ضغطتان • ثلاث • السحب"
                 } else {
-                    if (isArabic) "متوقف • متاح عبر البروتوكول المباشر" else "Off • Unlocked via direct firmware 0xE7"
+                    if (mappedCount > 0) "$mappedCount custom gestures active" else "Single • Double • Triple • Swipe"
                 },
-                subtitleHighlight = budsState.headGestureEnabled,
-                checked = budsState.headGestureEnabled,
-                onRowClick = { onNavigate("head_gestures") },
-                onCheckedChange = { active ->
-                    rfcomm.sendAsync(BudsProtocolEncoder.setHeadGesture(active = active, mode = 0, registered = true)) {
-                        it.copy(headGestureEnabled = active)
-                    }
-                }
+                checked = settings.touchRemapEnabled,
+                onRowClick = onOpenTouchControls,
+                onCheckedChange = { app.preferences.setTouchRemapEnabled(it) }
             )
             OneUiDivider()
-            val customVoiceCount = appSettings.customVoiceCommands.count { it.enabled }
-            val voiceSub = when {
-                appSettings.smartInEarVoiceEnabled && budsState.builtInVoiceCommandsEnabled ->
-                    if (isArabic) "مفعّل • $customVoiceCount أوامر مخصصة بدون خفض الصوت"
-                    else "On • $customVoiceCount custom commands (zero ducking)"
-                budsState.builtInVoiceCommandsEnabled ->
-                    if (isArabic) "مفعّل (${budsState.voiceCommandLanguage})" else "On (${budsState.voiceCommandLanguage})"
-                else -> stringResource(R.string.off)
-            }
+            val trainedCount = settings.customVoiceCommands.count { it.enabled && it.voiceTemplates.isNotEmpty() }
             OneUiSplitSwitchRow(
-                title = stringResource(R.string.voice_commands),
-                subtitle = voiceSub,
-                subtitleHighlight = budsState.builtInVoiceCommandsEnabled || appSettings.smartInEarVoiceEnabled,
-                checked = budsState.builtInVoiceCommandsEnabled,
-                onRowClick = { onNavigate("voice_commands") },
-                onCheckedChange = { enabled ->
-                    rfcomm.sendAsync(BudsProtocolEncoder.setHotCommand(enabled)) {
-                        it.copy(builtInVoiceCommandsEnabled = enabled)
-                    }
-                }
+                title = if (isArabic) "الأوامر الصوتية المخصصة" else "Custom voice commands",
+                subtitle = if (isArabic) {
+                    "بدون خفض الموسيقى • $trainedCount أوامر مدرّبة"
+                } else {
+                    "Zero music ducking • $trainedCount trained"
+                },
+                checked = settings.smartInEarVoiceEnabled,
+                onRowClick = onOpenVoiceCommands,
+                onCheckedChange = { app.preferences.setSmartInEarVoiceEnabled(it) }
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        // Section 3: Extra Companion Automation (All Individually Toggleable)
+        OneUiSectionHeader(if (isArabic) "مميزات ذكية إضافية" else "Extra smart features")
 
-        // Section: Sound quality, Accessibility, Advanced features (incl. Auto Wear Audio Routing!)
+        OneUiCard {
+            val activeRules = settings.perAppVolumeRules.count { it.enabled }
+            OneUiSplitSwitchRow(
+                title = if (isArabic) "بروفايل الصوت لكل تطبيق" else "Per-app volume profiles",
+                subtitle = if (isArabic) "$activeRules تطبيقات بمستوى صوت تلقائي" else "$activeRules apps with auto volume rules",
+                checked = settings.perAppProfilesEnabled,
+                onRowClick = onOpenPerAppVolume,
+                onCheckedChange = { app.preferences.setPerAppProfilesEnabled(it) }
+            )
+            OneUiDivider()
+            OneUiSplitSwitchRow(
+                title = if (isArabic) "قراءة الإشعارات الذكية" else "Smart notification reader",
+                subtitle = if (isArabic) {
+                    "نطق رسائل ${settings.notificationReaderPackages.size} تطبيقات أثناء الارتداء"
+                } else {
+                    "Reads ${settings.notificationReaderPackages.size} apps aloud in-ear only"
+                },
+                checked = settings.notificationReaderEnabled,
+                onRowClick = onOpenNotificationReader,
+                onCheckedChange = { app.preferences.setNotificationReaderEnabled(it) }
+            )
+            OneUiDivider()
+            OneUiSplitSwitchRow(
+                title = if (isArabic) "حماية نسيان السماعة" else "Anti-loss disconnect alert",
+                subtitle = if (settings.lastDisconnectSummary.isNotBlank()) {
+                    settings.lastDisconnectSummary
+                } else {
+                    if (isArabic) "تنبيه فوري عند الانفصال خارج العلبة" else "Alert if buds disconnect outside the case"
+                },
+                checked = settings.antiLossAlertEnabled,
+                onRowClick = onOpenAntiLoss,
+                onCheckedChange = { app.preferences.setAntiLossAlertEnabled(it) }
+            )
+        }
+
+        // Section 4: Settings & Official Coexistence
+        OneUiSectionHeader(if (isArabic) "النظام والتكامل" else "System & integration")
+
         OneUiCard {
             OneUiNavRow(
-                title = stringResource(R.string.sound_quality_and_effects),
-                subtitle = "${if (isArabic) budsState.eqPreset.labelAr else budsState.eqPreset.labelEn} • ${capabilities.activeCodecLabel}",
-                onClick = { onNavigate("sound_quality") }
-            )
-            OneUiDivider()
-            OneUiNavRow(
-                title = stringResource(R.string.accessibility),
-                subtitle = if (isArabic) "تحسينات السمع • التوازن • تذكير الرقبة" else "Hearing enhancements • Balance • Neck stretch",
-                onClick = { onNavigate("accessibility") }
-            )
-            OneUiDivider()
-            val advSub = buildList {
-                if (appSettings.autoRouteAudioByWear) add(if (isArabic) "توجيه الصوت التلقائي" else "Auto wear audio routing")
-                if (budsState.gamingModeEnabled) add(if (isArabic) "وضع الألعاب" else "Gaming mode")
-                if (budsState.pauseMediaWhenRemoved) add(if (isArabic) "إيقاف عند الخلع" else "In-ear detection")
-            }.joinToString(" • ").ifBlank {
-                if (isArabic) "توجيه الصوت التلقائي • وضع الألعاب • اختبار الملاءمة"
-                else "Auto wear audio • Gaming mode • Fit test"
-            }
-            OneUiNavRow(
-                title = stringResource(R.string.advanced_features),
-                subtitle = advSub,
-                subtitleHighlight = appSettings.autoRouteAudioByWear || budsState.gamingModeEnabled,
-                onClick = { onNavigate("advanced_features") }
+                title = if (isArabic) "إعدادات التطبيق و Shizuku" else "Companion settings & Shizuku",
+                subtitle = if (isArabic) {
+                    "مصدر البيانات: ${telemetry.source.labelAr}"
+                } else {
+                    "Telemetry: ${telemetry.source.labelEn}"
+                },
+                onClick = onOpenAppSettings
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(28.dp))
+    }
+}
 
-        // Section: Find My Earbuds, About, App Settings
-        OneUiCard {
-            OneUiNavRow(
-                title = stringResource(R.string.find_my_earbuds),
-                subtitle = if (budsState.findMyBudsActive) {
-                    if (isArabic) "جارٍ الرنين…" else "Ringing…"
-                } else null,
-                subtitleHighlight = budsState.findMyBudsActive,
-                onClick = { onNavigate("find_my_earbuds") }
-            )
-            OneUiDivider()
-            OneUiNavRow(
-                title = stringResource(R.string.about_earbuds),
-                subtitle = if (budsState.firmwareVersion != "—") budsState.firmwareVersion else "SM-R640 • Buds4 Pro",
-                onClick = { onNavigate("about_earbuds") }
-            )
-            OneUiDivider()
-            OneUiNavRow(
-                title = stringResource(R.string.app_settings),
-                subtitle = if (isArabic) "تجميد الرسمي • النافذة المنبثقة • الصلاحيات" else "Official app coexistence • Pop-up • Permissions",
-                onClick = { onNavigate("app_settings") }
-            )
-        }
-
-        Spacer(Modifier.height(32.dp))
+@Composable
+private fun StatusChip(text: String, accent: Boolean) {
+    val c = LocalOneUiColors.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (accent) c.accentBlue.copy(alpha = 0.2f) else c.cardElevated)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = text,
+            color = if (accent) c.accentBlue else c.textSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
     }
 }

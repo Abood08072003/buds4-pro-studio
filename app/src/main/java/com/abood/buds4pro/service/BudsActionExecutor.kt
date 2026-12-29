@@ -14,18 +14,17 @@ import android.util.Log
 import android.view.KeyEvent
 import com.abood.buds4pro.data.BudsAction
 import com.abood.buds4pro.data.BudsPreferencesRepository
-import com.abood.buds4pro.protocol.BudsProtocolEncoder
-import com.abood.buds4pro.protocol.BudsRfcommClient
-import com.abood.buds4pro.protocol.NoiseControlMode
+import com.abood.buds4pro.telemetry.BudsSmepMonitor
 import java.util.Locale
 
 /**
- * Unified action dispatcher triggered by Touch Remapping, Pinch & Hold (0x93),
- * Head Gestures (0xE7), Custom Voice Commands, QS Tile, or Home Widget.
+ * Unified zero-conflict action dispatcher for Touch Remapping, Custom Voice Commands,
+ * Smart Battery Alerts, Quick Settings Tile, and Home Screen Widget.
  */
 class BudsActionExecutor(
     private val context: Context,
-    private val rfcomm: BudsRfcommClient,
+    private val monitor: BudsSmepMonitor,
+    private val audioRouter: WearAudioRouter,
     private val prefs: BudsPreferencesRepository
 ) {
     companion object {
@@ -33,52 +32,25 @@ class BudsActionExecutor(
     }
 
     private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pendingSpeech: String? = null
     private var flashlightOn = false
 
     fun execute(action: BudsAction) {
-        Log.i(TAG, "Executing BudsAction: ${action.key}")
+        Log.i(TAG, "Executing Companion BudsAction: ${action.key}")
         when (action) {
             BudsAction.Default -> Unit
-            BudsAction.CycleNoiseControl -> {
-                val cur = rfcomm.state.value.noiseControlMode
-                val next = when (cur) {
-                    NoiseControlMode.OFF -> NoiseControlMode.ANC
-                    NoiseControlMode.ANC -> NoiseControlMode.AMBIENT
-                    NoiseControlMode.AMBIENT -> NoiseControlMode.ADAPTIVE
-                    NoiseControlMode.ADAPTIVE -> NoiseControlMode.OFF
-                }
-                rfcomm.sendAsync(BudsProtocolEncoder.setNoiseControl(next)) {
-                    it.copy(noiseControlMode = next)
-                }
-            }
-            is BudsAction.SetNoiseControl -> {
-                rfcomm.sendAsync(BudsProtocolEncoder.setNoiseControl(action.mode)) {
-                    it.copy(noiseControlMode = action.mode)
-                }
-            }
-            BudsAction.ToggleGamingMode -> {
-                val next = !rfcomm.state.value.gamingModeEnabled
-                rfcomm.sendAsync(BudsProtocolEncoder.setGamingMode(next)) {
-                    it.copy(gamingModeEnabled = next)
-                }
-            }
-            BudsAction.ToggleVoiceDetect -> {
-                val next = !rfcomm.state.value.voiceDetectEnabled
-                rfcomm.sendAsync(BudsProtocolEncoder.setVoiceDetect(next)) {
-                    it.copy(voiceDetectEnabled = next)
-                }
-            }
-            BudsAction.ToggleHeadGestures -> {
-                val next = !rfcomm.state.value.headGestureEnabled
-                rfcomm.sendAsync(BudsProtocolEncoder.setHeadGesture(active = next, mode = 0, registered = true)) {
-                    it.copy(headGestureEnabled = next)
-                }
+            BudsAction.SpeakBattery -> speakBatteryStatus()
+            BudsAction.SwitchAudioOutput -> {
+                val target = audioRouter.toggleManualRoute()
+                monitor.updateCurrentRoute(target)
             }
             BudsAction.ToggleAutoWearAudio -> {
                 val next = !prefs.settings.value.autoRouteAudioByWear
                 prefs.setAutoRouteAudioByWear(next)
+                audioRouter.onTelemetryUpdated(monitor.state.value)
             }
-            BudsAction.SpeakBattery -> speakBatteryStatus()
+            BudsAction.OpenOfficialBudsApp -> OfficialAppCoexistence.openOfficialBudsApp(context)
             BudsAction.MediaPlayPause -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             BudsAction.MediaNext -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             BudsAction.MediaPrevious -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
@@ -90,6 +62,47 @@ class BudsActionExecutor(
             BudsAction.DismissAlarm -> BudsNotificationListenerService.dismissActiveAlarm()
             is BudsAction.LaunchApp -> launchApp(action.packageName)
         }
+    }
+
+    fun speak(text: String) {
+        if (text.isBlank()) return
+        val isArabic = Locale.getDefault().language == "ar" || text.any { it in '\u0600'..'\u06FF' }
+        val locale = if (isArabic) Locale("ar") else Locale.US
+        if (tts == null) {
+            pendingSpeech = text
+            tts = TextToSpeech(context) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    tts?.language = locale
+                    pendingSpeech?.let {
+                        tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "buds4_tts")
+                        pendingSpeech = null
+                    }
+                }
+            }
+        } else if (ttsReady) {
+            tts?.language = locale
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "buds4_tts")
+        } else {
+            pendingSpeech = text
+        }
+    }
+
+    private fun speakBatteryStatus() {
+        val st = monitor.state.value
+        val isArabic = Locale.getDefault().language == "ar"
+        val text = if (isArabic) {
+            val l = if (st.batteryLeft >= 0) "${st.batteryLeft} بالمئة" else "غير متصلة"
+            val r = if (st.batteryRight >= 0) "${st.batteryRight} بالمئة" else "غير متصلة"
+            val c = if (st.batteryCase >= 0) "والعلبة ${st.batteryCase} بالمئة" else ""
+            "بطارية السماعة اليسرى $l، اليمنى $r $c"
+        } else {
+            val l = if (st.batteryLeft >= 0) "${st.batteryLeft}%" else "disconnected"
+            val r = if (st.batteryRight >= 0) "${st.batteryRight}%" else "disconnected"
+            val c = if (st.batteryCase >= 0) ", case ${st.batteryCase}%" else ""
+            "Left bud $l, right bud $r$c"
+        }
+        speak(text)
     }
 
     private fun sendMediaKey(keyCode: Int) {
@@ -138,7 +151,6 @@ class BudsActionExecutor(
             }
         } catch (_: SecurityException) {
         }
-        // Fallback to notification action for VoIP calls
         BudsNotificationListenerService.triggerIncomingCallAction(accept = true)
     }
 
@@ -165,35 +177,10 @@ class BudsActionExecutor(
         }
     }
 
-    private fun speakBatteryStatus() {
-        val st = rfcomm.state.value
-        val isArabic = Locale.getDefault().language == "ar"
-        val text = if (isArabic) {
-            val l = if (st.batteryLeft >= 0) "${st.batteryLeft} بالمئة" else "غير متصلة"
-            val r = if (st.batteryRight >= 0) "${st.batteryRight} بالمئة" else "غير متصلة"
-            val c = if (st.batteryCase >= 0) "والعلبة ${st.batteryCase} بالمئة" else ""
-            "بطارية السماعة اليسرى $l، اليمنى $r $c"
-        } else {
-            val l = if (st.batteryLeft >= 0) "${st.batteryLeft}%" else "disconnected"
-            val r = if (st.batteryRight >= 0) "${st.batteryRight}%" else "disconnected"
-            val c = if (st.batteryCase >= 0) ", case ${st.batteryCase}%" else ""
-            "Left bud $l, right bud $r$c"
-        }
-        if (tts == null) {
-            tts = TextToSpeech(context) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    tts?.language = if (isArabic) Locale("ar") else Locale.US
-                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "buds_battery")
-                }
-            }
-        } else {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "buds_battery")
-        }
-    }
-
     fun release() {
         tts?.stop()
         tts?.shutdown()
         tts = null
+        ttsReady = false
     }
 }

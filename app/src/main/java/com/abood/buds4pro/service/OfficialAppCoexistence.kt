@@ -1,12 +1,9 @@
 package com.abood.buds4pro.service
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.os.Build
 import android.util.Log
-import com.abood.buds4pro.data.AudioRouteTarget
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -19,16 +16,20 @@ enum class ShizukuStatus {
 }
 
 /**
- * Manages peaceful coexistence with Samsung's official Buds Unite Manager (com.samsung.accessory.budsunitemgr)
- * via the official Rikka Shizuku Android Binder API (dev.rikka.shizuku:api + provider),
- * reads live A2DP codec telemetry with strict process timeouts,
- * and applies safe public-API wear-based audio routing.
+ * Companion coexistence helper for Samsung's official Buds Unite Manager
+ * (`com.samsung.accessory.budsunitemgr`) and optional read-only Shizuku telemetry
+ * (`dev.rikka.shizuku:api` + `provider`).
+ *
+ * In v2.0 Companion mode, Samsung's official app stays 100% enabled and handles core
+ * earbud RFCOMM controls; this helper opens it in 1 tap and optionally reads live SMEP
+ * history & codec info via Shizuku.
  */
 object OfficialAppCoexistence {
     private const val TAG = "OfficialCoexistence"
     const val OFFICIAL_BUDS_PKG = "com.samsung.accessory.budsunitemgr"
+    const val GALAXY_WEARABLE_PKG = "com.samsung.android.app.watchmanager"
     const val SHIZUKU_PERMISSION_REQUEST_CODE = 4099
-    private const val SHELL_TIMEOUT_SECONDS = 4L
+    private const val SHELL_TIMEOUT_SECONDS = 5L
 
     fun getShizukuStatus(): ShizukuStatus {
         return try {
@@ -46,11 +47,11 @@ object OfficialAppCoexistence {
 
     fun formatShizukuStatus(status: ShizukuStatus, isArabic: Boolean): String = when (status) {
         ShizukuStatus.AUTHORIZED ->
-            if (isArabic) "Shizuku متصل ومصرّح به" else "Shizuku connected & authorized"
+            if (isArabic) "Shizuku متصل ومصرّح به (قراءة SMEP التاريخية مفعّلة)" else "Shizuku authorized (SMEP history sync active)"
         ShizukuStatus.PERMISSION_REQUIRED ->
             if (isArabic) "Shizuku يعمل — اضغط لمنح الصلاحية" else "Shizuku running — tap to grant permission"
         ShizukuStatus.NOT_RUNNING ->
-            if (isArabic) "افتح تطبيق Shizuku وفعّل الخدمة أولاً" else "Start Shizuku service first"
+            if (isArabic) "اختياري: افتح Shizuku لمزامنة سجل البطارية الكامل" else "Optional: start Shizuku for full SMEP history sync"
     }
 
     fun requestShizukuPermission(): Boolean {
@@ -75,34 +76,33 @@ object OfficialAppCoexistence {
         }
     }
 
-    fun isOfficialAppDisabled(context: Context): Boolean {
-        return try {
-            val state = context.packageManager.getApplicationEnabledSetting(OFFICIAL_BUDS_PKG)
-            state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
-                state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
-        } catch (_: Exception) {
-            false
+    /**
+     * Opens Samsung's official Buds4 Pro screen directly (or Galaxy Wearable as fallback).
+     */
+    fun openOfficialBudsApp(context: Context): Boolean {
+        val pm = context.packageManager
+        val candidates = listOf(
+            Intent().setClassName(
+                OFFICIAL_BUDS_PKG,
+                "com.samsung.accessory.hearablemgr.budsplugin.ui.HomeScreenActivity"
+            ),
+            pm.getLaunchIntentForPackage(OFFICIAL_BUDS_PKG),
+            pm.getLaunchIntentForPackage(GALAXY_WEARABLE_PKG)
+        ).filterNotNull()
+
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                return true
+            } catch (_: Exception) {
+            }
         }
+        return false
     }
 
-    /**
-     * Freezes or restores Samsung's official Buds Unite plugin via official Shizuku Binder API.
-     * Never uninstalls the official app — reversible with 1 tap.
-     */
-    fun setOfficialAppFrozen(frozen: Boolean): Pair<Boolean, String> {
-        val cmd = if (frozen) {
-            "pm disable-user --user 0 $OFFICIAL_BUDS_PKG"
-        } else {
-            "pm enable $OFFICIAL_BUDS_PKG"
-        }
-        return runElevatedShell(cmd)
-    }
-
-    /**
-     * Reads live active Bluetooth A2DP codec from dumpsys bluetooth_manager via Shizuku.
-     */
     fun readLiveA2dpCodec(): String? {
-        val (ok, output) = runElevatedShell("dumpsys bluetooth_manager | grep -iA 8 'mCurrentCodecConfig' | head -n 12")
+        val (ok, output) = runShellReadOnly("dumpsys bluetooth_manager | grep -iA 8 'mCurrentCodecConfig' | head -n 12")
         if (!ok || output.isBlank()) return null
         val codec = Regex("SSC|LDAC|AAC|SBC|aptX", RegexOption.IGNORE_CASE).find(output)?.value?.uppercase()
         val rate = Regex("(44\\.1|48\\.0|88\\.2|96\\.0)\\s*kHz|44100|48000|96000", RegexOption.IGNORE_CASE).find(output)?.value
@@ -115,79 +115,11 @@ object OfficialAppCoexistence {
         return listOfNotNull(codec, bits, rate).joinToString(" • ").ifBlank { null }
     }
 
-    /**
-     * Applies wear-based audio routing using safe Android public AudioManager APIs only.
-     */
-    fun applyWearAudioRoute(context: Context, target: AudioRouteTarget, macAddress: String): Boolean {
-        if (target == AudioRouteTarget.NO_CHANGE) return false
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val devices = audioManager.availableCommunicationDevices
-                if (target == AudioRouteTarget.PHONE_SPEAKER) {
-                    val speaker = devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    if (speaker != null) {
-                        audioManager.setCommunicationDevice(speaker)
-                    }
-                    @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = true
-                } else {
-                    audioManager.clearCommunicationDevice()
-                    @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = false
-                    val btDevice = devices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-                    }
-                    if (btDevice != null) {
-                        audioManager.setCommunicationDevice(btDevice)
-                    }
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.isSpeakerphoneOn = (target == AudioRouteTarget.PHONE_SPEAKER)
-            }
-            Log.i(TAG, "Applied wear audio route: $target (mac=$macAddress)")
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "applyWearAudioRoute failed: ${e.message}")
-            false
-        }
-    }
-
-    private fun runElevatedShell(command: String): Pair<Boolean, String> {
-        // 1. Primary path: Official Shizuku Android Binder API (works in any standard Android app!)
+    fun runShellReadOnly(command: String): Pair<Boolean, String> {
         val shizukuStatus = getShizukuStatus()
-        if (shizukuStatus == ShizukuStatus.AUTHORIZED) {
-            runShizukuProcess(command)?.let { return it }
-        } else if (shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
-            return false to "Shizuku permission required"
+        if (shizukuStatus != ShizukuStatus.AUTHORIZED) {
+            return false to "Shizuku not authorized"
         }
-
-        // 2. Fallback: root `su` if device is rooted
-        var proc: Process? = null
-        try {
-            proc = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-            val finished = proc.waitFor(SHELL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            if (finished) {
-                val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText().trim() }
-                if (proc.exitValue() == 0) return true to out
-            } else {
-                proc.destroyForcibly()
-            }
-        } catch (_: Exception) {
-            proc?.destroyForcibly()
-        }
-
-        return false to if (shizukuStatus == ShizukuStatus.NOT_RUNNING) {
-            "Shizuku service is not running"
-        } else {
-            "Shizuku not authorized"
-        }
-    }
-
-    private fun runShizukuProcess(command: String): Pair<Boolean, String>? {
         var proc: Process? = null
         return try {
             val method = Shizuku::class.java.getDeclaredMethod(
@@ -204,17 +136,12 @@ object OfficialAppCoexistence {
                 return false to "Shizuku command timed out"
             }
             val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readText().trim() }
-            val err = BufferedReader(InputStreamReader(proc.errorStream)).use { it.readText().trim() }
             val code = proc.exitValue()
-            if (code == 0) {
-                true to out
-            } else {
-                false to (err.ifBlank { out }.ifBlank { "Exit code $code" })
-            }
+            (code == 0) to out
         } catch (e: Throwable) {
             proc?.destroyForcibly()
             Log.w(TAG, "Shizuku.newProcess failed: ${e.message}")
-            null
+            false to (e.message ?: "Shizuku error")
         }
     }
 }

@@ -1,88 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="wrap_content"
     android:background="#E617171A"
     android:orientation="vertical"
     android:padding="14dp">
 
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Buds4 Pro+"
+        android:textColor="#FFF6F6F8"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_battery"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:text="L -- · R --"
+        android:textColor="#FF9EA2AB"
+        android:textSize="12.5sp" />
+
     <LinearLayout
-        android:id="@+id/widget_header_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingBottom="10dp">
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
 
         <TextView
-            android:id="@+id/widget_title"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Galaxy Buds4 Pro"
-            android:textColor="#FFFFFFFF"
-            android:textSize="15sp"
+            android:id="@+id/widget_btn_route"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:background="#FF2A3A52"
+            android:gravity="center"
+            android:text="Buds Audio"
+            android:textColor="#FFA7CEFF"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/widget_battery"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingTop="2dp"
-            android:text="L 100% • R 100% | Case 100%"
-            android:textColor="#B0B4BC"
-            android:textSize="12sp" />
+            android:id="@+id/widget_btn_official"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="#FF26272D"
+            android:gravity="center"
+            android:text="Official App"
+            android:textColor="#FFF6F6F8"
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:weightSum="4">
-
-        <Button
-            android:id="@+id/btn_mode_off"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:background="#FF28282C"
-            android:text="Off"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFFFF"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/btn_mode_ambient"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:background="#FF28282C"
-            android:text="Ambient"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFFFF"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/btn_mode_adaptive"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="4dp"
-            android:layout_weight="1"
-            android:background="#FF28282C"
-            android:text="Adaptive"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFFFF"
-            android:textSize="11sp" />
-
-        <Button
-            android:id="@+id/btn_mode_anc"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:background="#FF3E91FF"
-            android:text="ANC"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFFFF"
-            android:textSize="11sp" />
-    </LinearLayout>
 </LinearLayout>

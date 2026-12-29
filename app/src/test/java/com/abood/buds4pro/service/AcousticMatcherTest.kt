@@ -2,7 +2,6 @@ package com.abood.buds4pro.service
 
 import com.abood.buds4pro.data.BudsAction
 import com.abood.buds4pro.data.CustomVoiceCommand
-import com.abood.buds4pro.protocol.NoiseControlMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -44,9 +43,9 @@ class AcousticMatcherTest {
         val template = AcousticMatcher.extractFeatures(synthChirp(fStart = 350.0, fEnd = 900.0))
         val cmd = CustomVoiceCommand(
             id = "c1",
-            phrase = "شغل العزل",
+            phrase = "نسبة البطارية",
             languageTag = "ar",
-            action = BudsAction.SetNoiseControl(NoiseControlMode.ANC),
+            action = BudsAction.SpeakBattery,
             enabled = true,
             voiceTemplates = listOf(template)
         )
@@ -62,9 +61,9 @@ class AcousticMatcherTest {
 
         val cmd = CustomVoiceCommand(
             id = "c1",
-            phrase = "شغل العزل",
+            phrase = "نسبة البطارية",
             languageTag = "ar",
-            action = BudsAction.SetNoiseControl(NoiseControlMode.ANC),
+            action = BudsAction.SpeakBattery,
             enabled = true,
             voiceTemplates = listOf(template)
         )
@@ -81,9 +80,9 @@ class AcousticMatcherTest {
 
         val cmd = CustomVoiceCommand(
             id = "c1",
-            phrase = "شغل العزل",
+            phrase = "نسبة البطارية",
             languageTag = "ar",
-            action = BudsAction.SetNoiseControl(NoiseControlMode.ANC),
+            action = BudsAction.SpeakBattery,
             enabled = true,
             voiceTemplates = listOf(AcousticMatcher.extractFeatures(enrolled))
         )

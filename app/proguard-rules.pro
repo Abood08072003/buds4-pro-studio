@@ -1,4 +1,4 @@
--keep class com.abood.buds4pro.protocol.** { *; }
+-keep class com.abood.buds4pro.telemetry.** { *; }
 -keep class com.abood.buds4pro.data.** { *; }
 -keep class com.abood.buds4pro.service.** { *; }
 -keep class com.abood.buds4pro.widget.** { *; }

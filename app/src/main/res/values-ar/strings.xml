@@ -1,34 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Buds4 Pro</string>
-    <string name="default_device_name">Galaxy Buds4 Pro</string>
-    <string name="accessibility_service_label">تخصيص لمسات Buds4 Pro</string>
-    <string name="accessibility_service_description">يتيح لتطبيق Buds4 Pro إعادة برمجة الضغط المفرد والمزدوج والثلاثي لأي إجراء مخصص.</string>
-    <string name="notification_listener_label">مكالمات ومنبّهات Buds4 Pro</string>
-    <string name="widget_description">بطارية Galaxy Buds4 Pro وشريط التحكم الفوري بالضوضاء</string>
-
-    <string name="noise_off">إيقاف</string>
-    <string name="noise_ambient">الصوت المحيطي</string>
-    <string name="noise_adaptive">تكيفي</string>
-    <string name="noise_anc">إلغاء الضوضاء النشط</string>
-    <string name="auto_switch_ambient">التبديل التلقائي للصوت المحيطي</string>
-    <string name="media_controls">عناصر التحكم بالوسائط</string>
-    <string name="media_controls_sub">ضغط • سحب للأعلى والأسفل</string>
-    <string name="pinch_and_hold_controls">التحكم بالضغط المطوّل</string>
-    <string name="left">اليسار</string>
-    <string name="right">اليمين</string>
-    <string name="call_controls">التحكم بالمكالمات</string>
-    <string name="head_gestures">إيماءات الرأس</string>
-    <string name="voice_commands">الأوامر الصوتية</string>
-    <string name="sound_quality_and_effects">جودة الصوت والمؤثرات</string>
-    <string name="accessibility">إمكانية الوصول</string>
-    <string name="advanced_features">الميزات المتقدمة</string>
-    <string name="find_my_earbuds">العثور على سماعاتي</string>
-    <string name="about_earbuds">حول السماعات</string>
-    <string name="app_settings">إعدادات التطبيق</string>
-    <string name="on">مفعّل</string>
-    <string name="off">متوقف</string>
-    <string name="connected">متصل</string>
-    <string name="disconnected">غير متصل</string>
-    <string name="connecting">جارٍ الاتصال…</string>
+    <string name="app_name">Buds4 Pro+</string>
+    <string name="accessibility_service_label">التحكم الذكي لـ Buds4 Pro+</string>
+    <string name="accessibility_service_description">يفعّل تخصيص اللمسات والسحب، وبروفايل الصوت لكل تطبيق، وتتبع استهلاك البطارية حسب التطبيق بجانب تطبيق سامسونج الرسمي.</string>
+    <string name="notification_listener_label">قارئ الإشعارات الذكي لـ Buds4 Pro+</string>
 </resources>

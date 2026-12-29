@@ -31,24 +31,41 @@ jobs:
         run: |
           sed -i '/android.aapt2FromMavenOverride/d' gradle.properties
 
-      - name: Generate Release Keystore
+      - name: Configure Release Keystore (Persistent Secret or Fork Fallback)
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           mkdir -p keystore
-          keytool -genkeypair -v \
-            -keystore keystore/release.jks \
-            -storepass buds4prostudio2026 \
-            -keypass buds4prostudio2026 \
-            -alias buds4pro \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Buds4 Pro Studio, OU=OpenSource, O=Abood08072003, L=Riyadh, C=SA"
-          cat > keystore/keystore.properties << 'EOF'
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "Using persistent GitHub Actions release signing keystore."
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > keystore/release.p12
+            cat > keystore/keystore.properties << EOF
+          storeFile=keystore/release.p12
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+          else
+            echo "No RELEASE_KEYSTORE_B64 secret set; generating ephemeral signing keystore."
+            keytool -genkeypair -v \
+              -keystore keystore/release.jks \
+              -storepass buds4prostudio2026 \
+              -keypass buds4prostudio2026 \
+              -alias buds4pro \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Buds4 Pro Plus, OU=OpenSource, O=Abood08072003, L=Riyadh, C=SA"
+            cat > keystore/keystore.properties << 'EOF'
           storeFile=keystore/release.jks
           storePassword=buds4prostudio2026
           keyAlias=buds4pro
           keyPassword=buds4prostudio2026
           EOF
+          fi
 
       - name: Run Unit Tests
         run: gradle :app:testDebugUnitTest --stacktrace
@@ -58,8 +75,8 @@ jobs:
 
       - name: Prepare Release APK
         run: |
-          TAG_NAME="${GITHUB_REF_NAME:-v1.0.1}"
-          APK_NAME="Buds4ProStudio-${TAG_NAME}.apk"
+          TAG_NAME="${GITHUB_REF_NAME:-v2.0.0}"
+          APK_NAME="Buds4ProPlus-${TAG_NAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
           ls -lh "$APK_NAME"
@@ -67,13 +84,13 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Buds4ProStudio-APK
+          name: Buds4ProPlus-APK
           path: ${{ env.APK_NAME }}
 
       - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: "Buds4 Pro Studio ${{ github.ref_name }}"
+          name: "Buds4 Pro+ Companion ${{ github.ref_name }}"
           generate_release_notes: true
           files: ${{ env.APK_NAME }}

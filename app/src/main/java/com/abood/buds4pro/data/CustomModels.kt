@@ -1,6 +1,5 @@
 package com.abood.buds4pro.data
 
-import com.abood.buds4pro.protocol.NoiseControlMode
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,42 +8,21 @@ enum class GestureSlot(val labelEn: String, val labelAr: String) {
     DOUBLE_PINCH("Double pinch", "ضغطتان"),
     TRIPLE_PINCH("Triple pinch", "ثلاث ضغطات"),
     SWIPE_UP("Swipe up", "السحب للأعلى"),
-    SWIPE_DOWN("Swipe down", "السحب للأسفل"),
-    PINCH_HOLD_LEFT("Left pinch & hold", "ضغط مطوّل (يسار)"),
-    PINCH_HOLD_RIGHT("Right pinch & hold", "ضغط مطوّل (يمين)"),
-    HEAD_NOD_YES("Head nod (Yes)", "إيماء الرأس (نعم)"),
-    HEAD_SHAKE_NO("Head shake (No)", "هزّ الرأس (لا)")
+    SWIPE_DOWN("Swipe down", "السحب للأسفل")
 }
 
 sealed class BudsAction(val key: String, val labelEn: String, val labelAr: String) {
     data object Default : BudsAction("default", "Default (Official)", "الافتراضي (الرسمي)")
-    data object CycleNoiseControl : BudsAction("cycle_nc", "Switch noise controls", "تبديل التحكم بالضوضاء")
-    data class SetNoiseControl(val mode: NoiseControlMode) : BudsAction(
-        "set_nc_${mode.name}",
-        when (mode) {
-            NoiseControlMode.OFF -> "Noise control: Off"
-            NoiseControlMode.AMBIENT -> "Ambient sound"
-            NoiseControlMode.ADAPTIVE -> "Adaptive mode"
-            NoiseControlMode.ANC -> "Active noise canceling"
-        },
-        when (mode) {
-            NoiseControlMode.OFF -> "إيقاف العزل"
-            NoiseControlMode.AMBIENT -> "الصوت المحيطي"
-            NoiseControlMode.ADAPTIVE -> "الوضع التكيفي"
-            NoiseControlMode.ANC -> "إلغاء الضوضاء النشط"
-        }
-    )
-    data object ToggleGamingMode : BudsAction("gaming_mode", "Toggle Gaming Mode", "تبديل وضع الألعاب")
-    data object ToggleVoiceDetect : BudsAction("voice_detect", "Toggle Voice Detect", "تبديل اكتشاف الصوت")
     data object SpeakBattery : BudsAction("speak_battery", "Speak battery status", "قراءة نسبة البطارية")
+    data object SwitchAudioOutput : BudsAction("switch_audio_output", "Switch Buds / Phone speaker", "تبديل صوت السماعة / الهاتف")
+    data object ToggleAutoWearAudio : BudsAction("toggle_wear_audio", "Toggle Auto Wear Audio Routing", "تبديل التبديل التلقائي للصوت")
+    data object OpenOfficialBudsApp : BudsAction("open_official", "Open Official Buds4 Pro App", "فتح تطبيق سامسونج الرسمي")
     data object MediaPlayPause : BudsAction("media_play_pause", "Play / Pause media", "تشغيل / إيقاف الوسائط")
     data object MediaNext : BudsAction("media_next", "Next track", "المقطع التالي")
     data object MediaPrevious : BudsAction("media_prev", "Previous track", "المقطع السابق")
     data object VolumeUp : BudsAction("vol_up", "Volume up", "رفع الصوت")
     data object VolumeDown : BudsAction("vol_down", "Volume down", "خفض الصوت")
     data object ToggleFlashlight : BudsAction("flashlight", "Toggle Flashlight", "تشغيل / إطفاء الكشاف")
-    data object ToggleAutoWearAudio : BudsAction("toggle_wear_audio", "Toggle Auto Wear Audio Routing", "تبديل توجيه الصوت التلقائي")
-    data object ToggleHeadGestures : BudsAction("toggle_head_gestures", "Toggle Head Gestures", "تبديل إيماءات الرأس")
     data object AnswerOrEndCall : BudsAction("call_answer_end", "Answer / End call", "الرد / إنهاء المكالمة")
     data object DeclineCall : BudsAction("call_decline", "Decline call", "رفض المكالمة")
     data object DismissAlarm : BudsAction("dismiss_alarm", "Dismiss alarm", "إيقاف المنبه")
@@ -54,22 +32,16 @@ sealed class BudsAction(val key: String, val labelEn: String, val labelAr: Strin
     companion object {
         fun standardPresets(): List<BudsAction> = listOf(
             Default,
-            CycleNoiseControl,
-            SetNoiseControl(NoiseControlMode.ANC),
-            SetNoiseControl(NoiseControlMode.ADAPTIVE),
-            SetNoiseControl(NoiseControlMode.AMBIENT),
-            SetNoiseControl(NoiseControlMode.OFF),
-            ToggleGamingMode,
-            ToggleVoiceDetect,
             SpeakBattery,
+            SwitchAudioOutput,
+            ToggleAutoWearAudio,
+            OpenOfficialBudsApp,
             MediaPlayPause,
             MediaNext,
             MediaPrevious,
             VolumeUp,
             VolumeDown,
             ToggleFlashlight,
-            ToggleAutoWearAudio,
-            ToggleHeadGestures,
             AnswerOrEndCall,
             DeclineCall,
             DismissAlarm
@@ -84,6 +56,13 @@ data class CustomVoiceCommand(
     val action: BudsAction,
     val enabled: Boolean = true,
     val voiceTemplates: List<List<FloatArray>> = emptyList()
+)
+
+data class PerAppVolumeRule(
+    val packageName: String,
+    val appLabel: String,
+    val volumePercent: Int, // 0..100
+    val enabled: Boolean = true
 )
 
 enum class AudioRouteTarget {
@@ -113,10 +92,6 @@ object CustomModelsSerializer {
     fun encodeAction(action: BudsAction): JSONObject {
         val obj = JSONObject()
         when (action) {
-            is BudsAction.SetNoiseControl -> {
-                obj.put("type", "set_nc")
-                obj.put("mode", action.mode.name)
-            }
             is BudsAction.LaunchApp -> {
                 obj.put("type", "launch_app")
                 obj.put("pkg", action.packageName)
@@ -130,23 +105,16 @@ object CustomModelsSerializer {
     fun decodeAction(obj: JSONObject?): BudsAction {
         if (obj == null) return BudsAction.Default
         return when (obj.optString("type", "default")) {
-            "cycle_nc" -> BudsAction.CycleNoiseControl
-            "set_nc" -> {
-                val mode = runCatching { NoiseControlMode.valueOf(obj.optString("mode")) }
-                    .getOrDefault(NoiseControlMode.ANC)
-                BudsAction.SetNoiseControl(mode)
-            }
-            "gaming_mode" -> BudsAction.ToggleGamingMode
-            "voice_detect" -> BudsAction.ToggleVoiceDetect
             "speak_battery" -> BudsAction.SpeakBattery
+            "switch_audio_output" -> BudsAction.SwitchAudioOutput
+            "toggle_wear_audio" -> BudsAction.ToggleAutoWearAudio
+            "open_official" -> BudsAction.OpenOfficialBudsApp
             "media_play_pause" -> BudsAction.MediaPlayPause
             "media_next" -> BudsAction.MediaNext
             "media_prev" -> BudsAction.MediaPrevious
             "vol_up" -> BudsAction.VolumeUp
             "vol_down" -> BudsAction.VolumeDown
             "flashlight" -> BudsAction.ToggleFlashlight
-            "toggle_wear_audio" -> BudsAction.ToggleAutoWearAudio
-            "toggle_head_gestures" -> BudsAction.ToggleHeadGestures
             "call_answer_end" -> BudsAction.AnswerOrEndCall
             "call_decline" -> BudsAction.DeclineCall
             "dismiss_alarm" -> BudsAction.DismissAlarm
@@ -234,6 +202,40 @@ object CustomModelsSerializer {
                         action = decodeAction(obj.optJSONObject("action")),
                         enabled = obj.optBoolean("enabled", true),
                         voiceTemplates = templates
+                    )
+                }
+            }
+        }
+        return list
+    }
+
+    fun encodePerAppRules(rules: List<PerAppVolumeRule>): String {
+        val arr = JSONArray()
+        for (r in rules) {
+            arr.put(
+                JSONObject()
+                    .put("pkg", r.packageName)
+                    .put("lbl", r.appLabel)
+                    .put("vol", r.volumePercent)
+                    .put("en", r.enabled)
+            )
+        }
+        return arr.toString()
+    }
+
+    fun decodePerAppRules(json: String): List<PerAppVolumeRule> {
+        if (json.isBlank()) return emptyList()
+        val list = mutableListOf<PerAppVolumeRule>()
+        runCatching {
+            val arr = JSONArray(json)
+            for (i in 0 until arr.length()) {
+                runCatching {
+                    val o = arr.getJSONObject(i)
+                    list += PerAppVolumeRule(
+                        packageName = o.getString("pkg"),
+                        appLabel = o.optString("lbl", o.getString("pkg")),
+                        volumePercent = o.optInt("vol", 60).coerceIn(0, 100),
+                        enabled = o.optBoolean("en", true)
                     )
                 }
             }

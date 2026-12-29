@@ -1,5 +1,9 @@
 package com.abood.buds4pro.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,14 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,67 +40,51 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.abood.buds4pro.R
-import com.abood.buds4pro.data.AppSettingsState
+import androidx.core.content.ContextCompat
+import com.abood.buds4pro.BudsApplication
 import com.abood.buds4pro.data.BudsAction
-import com.abood.buds4pro.data.BudsPreferencesRepository
 import com.abood.buds4pro.data.CustomVoiceCommand
-import com.abood.buds4pro.protocol.BudsProtocolEncoder
-import com.abood.buds4pro.protocol.BudsRfcommClient
-import com.abood.buds4pro.protocol.BudsState
-import com.abood.buds4pro.protocol.NoiseControlMode
-import com.abood.buds4pro.service.SmartVoiceCommandEngine
+import com.abood.buds4pro.service.BudsForegroundService
 import com.abood.buds4pro.ui.components.OneUiCard
 import com.abood.buds4pro.ui.components.OneUiDivider
 import com.abood.buds4pro.ui.components.OneUiMasterSwitchCard
-import com.abood.buds4pro.ui.components.OneUiNavRow
 import com.abood.buds4pro.ui.components.OneUiSectionHeader
 import com.abood.buds4pro.ui.components.OneUiStatusDot
 import com.abood.buds4pro.ui.components.OneUiSubScreenTopBar
 import com.abood.buds4pro.ui.components.OneUiSwitch
-import com.abood.buds4pro.ui.components.OneUiSwitchRow
 import com.abood.buds4pro.ui.theme.LocalOneUiColors
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 
-/**
- * Pixel-faithful replica of the official Galaxy Buds4 Pro Voice commands screen
- * (On pill, Language card "العربية (الفصحى)", Music/Volume/Phone phrases)
- * + seamlessly integrated Zero-Ducking Custom Voice Commands (Smart In-Ear)!
- */
 @Composable
-fun VoiceCommandsScreen(
-    budsState: BudsState,
-    appSettings: AppSettingsState,
-    rfcomm: BudsRfcommClient,
-    prefs: BudsPreferencesRepository,
-    voiceEngine: SmartVoiceCommandEngine,
-    onBack: () -> Unit
-) {
+fun VoiceCommandsScreen(onBack: () -> Unit) {
     val c = LocalOneUiColors.current
+    val context = LocalContext.current
+    val app = BudsApplication.instance
+    val settings by app.preferences.settings.collectAsState()
+    val telemetry by app.smepMonitor.state.collectAsState()
+    val listening by app.voiceEngine.isListening.collectAsState()
+    val lastMatched by app.voiceEngine.lastMatchedPhrase.collectAsState()
     val isArabic = Locale.getDefault().language == "ar"
     val scope = rememberCoroutineScope()
-    val isListening by voiceEngine.isListening.collectAsState()
-    val lastMatched by voiceEngine.lastMatchedPhrase.collectAsState()
 
-    var showLanguageDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var recordingCmdId by remember { mutableStateOf<String?>(null) }
+    var enrollingId by remember { mutableStateOf<String?>(null) }
 
-    val languages = listOf(
-        "العربية (الفصحى)",
-        "English (United States)",
-        "English (United Kingdom)",
-        "한국어 (대한민국)",
-        "Français (France)",
-        "Deutsch (Deutschland)",
-        "Español (España)"
-    )
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            app.preferences.setSmartInEarVoiceEnabled(true)
+            BudsForegroundService.start(context, fromForegroundUi = true)
+            app.voiceEngine.updateEligibility(telemetry, false)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -108,355 +94,228 @@ fun VoiceCommandsScreen(
             .navigationBarsPadding()
     ) {
         OneUiSubScreenTopBar(
-            title = stringResource(R.string.voice_commands),
-            onBack = onBack
+            title = if (isArabic) "الأوامر الصوتية المخصصة" else "Custom voice commands",
+            onBack = onBack,
+            trailing = {
+                IconButton(onClick = { showAddDialog = true }) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add command", tint = c.accentBlue)
+                }
+            }
         )
 
-        // Exact official master On/Off pill for built-in firmware Hot Commands (0x64)
         OneUiMasterSwitchCard(
-            checked = budsState.builtInVoiceCommandsEnabled,
-            onCheckedChange = { enabled ->
-                rfcomm.sendAsync(BudsProtocolEncoder.setHotCommand(enabled)) {
-                    it.copy(builtInVoiceCommandsEnabled = enabled)
+            checked = settings.smartInEarVoiceEnabled,
+            onCheckedChange = { wantEnable ->
+                if (wantEnable) {
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                        app.preferences.setSmartInEarVoiceEnabled(true)
+                        BudsForegroundService.start(context, fromForegroundUi = true)
+                        app.voiceEngine.updateEligibility(telemetry, false)
+                    } else {
+                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                } else {
+                    app.preferences.setSmartInEarVoiceEnabled(false)
+                    app.voiceEngine.stop()
                 }
             },
-            labelOn = stringResource(R.string.on),
-            labelOff = stringResource(R.string.off)
+            labelOn = if (isArabic) "مفعّل (أثناء الارتداء)" else "On (in-ear)",
+            labelOff = if (isArabic) "متوقف" else "Off"
         )
 
-        Spacer(Modifier.height(14.dp))
-
-        // Exact official Language card
-        OneUiCard {
-            OneUiNavRow(
-                title = if (isArabic) "اللغة" else "Language",
-                subtitle = budsState.voiceCommandLanguage,
-                subtitleHighlight = true,
-                onClick = { showLanguageDialog = true }
-            )
-        }
-
-        // Exact official Built-In Command Reference list (Music / Volume / Phone)
-        Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp)) {
-            val isArLang = budsState.voiceCommandLanguage.contains("العربية")
-            BuiltInVoiceCategory(
-                title = if (isArabic) "الموسيقى" else "Music",
-                phrases = if (isArLang) "\"شغل الموسيقى\", \"أوقف الموسيقى\", \"الأغنية التالية\", \"الأغنية السابقة\""
-                else "\"Play music\", \"Stop music\", \"Next song\", \"Previous song\""
-            )
-            Spacer(Modifier.height(18.dp))
-            BuiltInVoiceCategory(
-                title = if (isArabic) "مستوى الصوت" else "Volume",
-                phrases = if (isArLang) "\"ارفع الصوت\", \"اخفض الصوت\""
-                else "\"Volume up\", \"Volume down\""
-            )
-            Spacer(Modifier.height(18.dp))
-            BuiltInVoiceCategory(
-                title = if (isArabic) "الهاتف" else "Phone",
-                phrases = if (isArLang) "\"أجب المكالمة\", \"ارفض المكالمة\""
-                else "\"Answer call\", \"Reject call\""
-            )
-        }
-
-        // Seamless One UI 7 Power-User Section: Custom Voice Commands (Zero Audio Ducking!)
-        OneUiSectionHeader(
-            if (isArabic) "أوامر صوتية مخصصة (استماع ذكي داخل الأذن)" else "Custom voice commands (Smart In-Ear)"
-        )
+        Spacer(Modifier.height(12.dp))
 
         OneUiCard {
-            OneUiSwitchRow(
-                title = if (isArabic) "تفعيل الأوامر الصوتية المخصصة" else "Enable custom voice commands",
-                subtitle = if (isArabic) "يعمل فقط عند ارتداء السماعة • بدون خفض صوت الموسيقى نهائياً" else "Active strictly while worn • Zero music ducking or SSC drop",
-                checked = appSettings.smartInEarVoiceEnabled,
-                badge = if (isListening) (if (isArabic) "يستمع" else "LIVE") else null,
-                onCheckedChange = { enabled ->
-                    prefs.setSmartInEarVoiceEnabled(enabled)
-                    voiceEngine.updateEligibility(budsState, inCall = false)
-                }
-            )
-            if (lastMatched != null) {
-                OneUiDivider()
-                Row(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OneUiStatusDot(active = isListening)
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OneUiStatusDot(active = listening)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (isArabic) "آخر أمر مُنفّذ: \"$lastMatched\"" else "Last matched: \"$lastMatched\"",
+                        text = if (listening) {
+                            if (isArabic) "يستمع محلياً بدون خفض صوت الموسيقى" else "Listening locally (zero music ducking)"
+                        } else {
+                            if (isArabic) "خامل — يعمل فقط أثناء ارتداء السماعة ووجود أمر مدرّب" else "Standby — active only while worn with trained commands"
+                        },
+                        color = c.textPrimary,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                if (!lastMatched.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (isArabic) "آخر أمر منفّذ: \"$lastMatched\"" else "Last triggered: \"$lastMatched\"",
                         color = c.accentBlue,
                         fontSize = 13.sp
                     )
                 }
-            }
-            OneUiDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showAddDialog = true }
-                    .padding(horizontal = 22.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, tint = c.accentBlue, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (isArabic) "إضافة أمر صوتي جديد" else "Add custom voice command",
-                    color = c.accentBlue,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium
+                    text = if (isArabic) {
+                        "تبقى أوامر سامسونج الرسمية مدمجة في السماعة، وهنا يمكنك إضافة وتدريب أوامرك الخاصة بالعربية أو الإنجليزية دون قطع SSC أو خفض الموسيقى."
+                    } else {
+                        "Samsung's built-in voice commands stay intact; add and train custom Arabic or English phrases here without interrupting SSC audio or ducking music."
+                    },
+                    color = c.textSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp
                 )
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        OneUiSectionHeader(if (isArabic) "أوامرك الصوتية المخصصة" else "Your custom commands")
 
-        // List of user's Custom Voice Commands with 1-tap Voiceprint Enrollment
         OneUiCard {
-            appSettings.customVoiceCommands.forEachIndexed { idx, cmd ->
-                val isRec = recordingCmdId == cmd.id
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "\"${cmd.phrase}\"",
-                            color = c.textPrimary,
-                            fontSize = 16.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = (if (isArabic) cmd.action.labelAr else cmd.action.labelEn) +
-                                " • " + if (cmd.voiceTemplates.isNotEmpty()) {
-                                if (isArabic) "${cmd.voiceTemplates.size} عينة صوتية جاهزة" else "${cmd.voiceTemplates.size} voiceprint(s) trained"
-                            } else {
-                                if (isArabic) "اضغط الميكروفون لتسجيل صوتك" else "Tap mic to enroll voiceprint"
-                            },
-                            color = if (cmd.voiceTemplates.isNotEmpty()) c.accentBlue else c.textSecondary,
-                            fontSize = 12.5.sp
-                        )
-                    }
-                    IconButton(
-                        enabled = recordingCmdId == null,
-                        onClick = {
-                            recordingCmdId = cmd.id
-                            scope.launch {
-                                val sample = voiceEngine.recordEnrollmentSample(2000L)
-                                if (sample != null) {
-                                    prefs.upsertVoiceCommand(
-                                        cmd.copy(voiceTemplates = (cmd.voiceTemplates + listOf(sample)).takeLast(3))
-                                    )
-                                }
-                                recordingCmdId = null
-                            }
-                        }
+            settings.customVoiceCommands.forEachIndexed { idx, cmd ->
+                Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "Enroll",
-                            tint = if (isRec) Color(0xFFEF4444) else c.accentBlue
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("\"${cmd.phrase}\"", color = c.textPrimary, fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (isArabic) cmd.action.labelAr else cmd.action.labelEn,
+                                color = c.accentBlue,
+                                fontSize = 13.sp
+                            )
+                            val sampleCount = cmd.voiceTemplates.size
+                            Text(
+                                text = if (sampleCount > 0) {
+                                    if (isArabic) "مدرّب ($sampleCount بصمة صوتية)" else "Trained ($sampleCount sample${if (sampleCount > 1) "s" else ""})"
+                                } else {
+                                    if (isArabic) "اضغط «تدريب» لتسجيل صوتك (2 ثانية)" else "Tap Train to record 2s voice sample"
+                                },
+                                color = if (sampleCount > 0) Color(0xFF34D399) else c.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        OneUiSwitch(
+                            checked = cmd.enabled,
+                            onCheckedChange = {
+                                app.preferences.upsertVoiceCommand(cmd.copy(enabled = it))
+                                app.voiceEngine.updateEligibility(telemetry, false)
+                            }
                         )
                     }
-                    OneUiSwitch(
-                        checked = cmd.enabled,
-                        onCheckedChange = { checked ->
-                            prefs.upsertVoiceCommand(cmd.copy(enabled = checked))
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val isRecordingThis = enrollingId == cmd.id
+                        Button(
+                            onClick = {
+                                val hasMic = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (!hasMic) {
+                                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    return@Button
+                                }
+                                enrollingId = cmd.id
+                                scope.launch {
+                                    val feat = app.voiceEngine.recordEnrollmentSample(2000L)
+                                    if (feat != null) {
+                                        val updated = cmd.copy(
+                                            voiceTemplates = (cmd.voiceTemplates + listOf(feat)).takeLast(3)
+                                        )
+                                        app.preferences.upsertVoiceCommand(updated)
+                                        app.voiceEngine.updateEligibility(telemetry, false)
+                                    }
+                                    enrollingId = null
+                                }
+                            },
+                            enabled = enrollingId == null,
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accentBlue)
+                        ) {
+                            Icon(Icons.Rounded.Mic, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (isRecordingThis) {
+                                    if (isArabic) "تحدث الآن..." else "Speak now..."
+                                } else {
+                                    if (isArabic) "تدريب (2ث)" else "Train (2s)"
+                                }
+                            )
                         }
-                    )
-                    IconButton(onClick = { prefs.deleteVoiceCommand(cmd.id) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete",
-                            tint = c.textSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
+
+                        IconButton(onClick = { app.preferences.deleteVoiceCommand(cmd.id) }) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = c.textSecondary)
+                        }
                     }
                 }
-                if (idx < appSettings.customVoiceCommands.lastIndex) OneUiDivider()
+                if (idx < settings.customVoiceCommands.lastIndex) OneUiDivider()
             }
         }
-
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
     }
 
-    if (showLanguageDialog) {
+    if (showAddDialog) {
+        var phrase by remember { mutableStateOf("") }
+        var selectedAction by remember { mutableStateOf<BudsAction>(BudsAction.SpeakBattery) }
+        val presets = remember { BudsAction.standardPresets().filterNot { it is BudsAction.Default } }
+
         AlertDialog(
-            onDismissRequest = { showLanguageDialog = false },
-            containerColor = c.cardSurface,
-            title = { Text(if (isArabic) "لغة الأوامر الصوتية" else "Voice command language", color = c.textPrimary) },
+            onDismissRequest = { showAddDialog = false },
+            title = { Text(if (isArabic) "إضافة أمر صوتي جديد" else "Add custom voice command") },
             text = {
-                Column {
-                    languages.forEach { lang ->
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = phrase,
+                        onValueChange = { phrase = it },
+                        label = { Text(if (isArabic) "العبارة (مثلاً: حول الصوت)" else "Phrase (e.g. Switch audio)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        if (isArabic) "اختر الإجراء:" else "Choose action:",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    presets.forEach { act ->
+                        val isSel = act.key == selectedAction.key
                         Text(
-                            text = lang,
-                            color = if (lang == budsState.voiceCommandLanguage) c.accentBlue else c.textPrimary,
-                            fontSize = 15.5.sp,
+                            text = (if (isSel) "✓ " else "   ") + (if (isArabic) act.labelAr else act.labelEn),
+                            color = if (isSel) c.accentBlue else c.textPrimary,
+                            fontSize = 14.sp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    rfcomm.updateState { it.copy(voiceCommandLanguage = lang) }
-                                    showLanguageDialog = false
-                                }
-                                .padding(vertical = 10.dp)
+                                .clickable { selectedAction = act }
+                                .padding(vertical = 6.dp)
                         )
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showLanguageDialog = false }) {
-                    Text(if (isArabic) "إغلاق" else "Close", color = c.accentBlue)
-                }
-            }
-        )
-    }
-
-    if (showAddDialog) {
-        AddVoiceCommandDialog(
-            isArabic = isArabic,
-            voiceEngine = voiceEngine,
-            onSave = { cmd ->
-                prefs.upsertVoiceCommand(cmd)
-                showAddDialog = false
-            },
-            onDismiss = { showAddDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun BuiltInVoiceCategory(title: String, phrases: String) {
-    val c = LocalOneUiColors.current
-    Text(text = title, color = c.textSecondary, fontSize = 13.5.sp)
-    Spacer(Modifier.height(6.dp))
-    Text(
-        text = phrases,
-        color = c.textPrimary,
-        fontSize = 17.sp,
-        lineHeight = 25.sp
-    )
-}
-
-@Composable
-private fun AddVoiceCommandDialog(
-    isArabic: Boolean,
-    voiceEngine: SmartVoiceCommandEngine,
-    onSave: (CustomVoiceCommand) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val c = LocalOneUiColors.current
-    val scope = rememberCoroutineScope()
-    var phrase by remember { mutableStateOf("") }
-    var selectedAction by remember { mutableStateOf<BudsAction>(BudsAction.SetNoiseControl(NoiseControlMode.ANC)) }
-    var showActionPicker by remember { mutableStateOf(false) }
-    var templates by remember { mutableStateOf<List<List<FloatArray>>>(emptyList()) }
-    var isRecording by remember { mutableStateOf(false) }
-    var recordError by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.cardSurface,
-        title = { Text(if (isArabic) "أمر صوتي جديد" else "New Voice Command", color = c.textPrimary) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = phrase,
-                    onValueChange = { phrase = it },
-                    label = { Text(if (isArabic) "العبارة (مثلاً: شغل العزل)" else "Phrase (e.g. Turn on ANC)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showActionPicker = true }
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(if (isArabic) "الإجراء:" else "Action:", color = c.textSecondary)
-                    Text(
-                        if (isArabic) selectedAction.labelAr else selectedAction.labelEn,
-                        color = c.accentBlue,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    enabled = !isRecording,
+                TextButton(
                     onClick = {
-                        isRecording = true
-                        recordError = null
-                        scope.launch {
-                            val feat = voiceEngine.recordEnrollmentSample(2000L)
-                            if (feat != null) {
-                                templates = templates + listOf(feat)
-                            } else {
-                                recordError = if (isArabic) "لم يتم التقاط صوت واضح أو صلاحية الميكروفون مرفوضة" else "No clear speech captured or Microphone permission denied"
-                            }
-                            isRecording = false
+                        if (phrase.isNotBlank()) {
+                            app.preferences.upsertVoiceCommand(
+                                CustomVoiceCommand(
+                                    id = UUID.randomUUID().toString(),
+                                    phrase = phrase.trim(),
+                                    languageTag = if (phrase.any { it in '\u0600'..'\u06FF' }) "ar" else "en",
+                                    action = selectedAction,
+                                    enabled = true
+                                )
+                            )
+                            showAddDialog = false
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isRecording) Color(0xFFDC2626) else c.accentBlue
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    }
                 ) {
-                    Icon(Icons.Rounded.Mic, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            isRecording -> if (isArabic) "تحدث الآن (ثانيتان)…" else "Speak now (2s)…"
-                            templates.isEmpty() -> if (isArabic) "تسجيل بصمة صوتك للأمر" else "Record voiceprint sample"
-                            else -> if (isArabic) "تم تسجيل ${templates.size} عينة (اضغط لإضافة عينة)" else "${templates.size} sample(s) recorded (tap to add)"
-                        },
-                        color = Color.White
-                    )
+                    Text(if (isArabic) "إضافة" else "Add")
                 }
-                if (recordError != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(recordError!!, color = Color(0xFFF87171), fontSize = 12.sp)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = phrase.isNotBlank(),
-                onClick = {
-                    onSave(
-                        CustomVoiceCommand(
-                            id = UUID.randomUUID().toString(),
-                            phrase = phrase.trim(),
-                            languageTag = if (isArabic) "ar" else "en",
-                            action = selectedAction,
-                            enabled = true,
-                            voiceTemplates = templates
-                        )
-                    )
-                }
-            ) {
-                Text(if (isArabic) "حفظ" else "Save", color = c.accentBlue)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(if (isArabic) "إلغاء" else "Cancel", color = c.textSecondary)
-            }
-        }
-    )
-
-    if (showActionPicker) {
-        ActionPickerDialog(
-            title = if (isArabic) "اختر إجراء الأمر الصوتي" else "Choose Action",
-            selected = selectedAction,
-            isArabic = isArabic,
-            onPick = {
-                selectedAction = it
-                showActionPicker = false
             },
-            onDismiss = { showActionPicker = false }
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text(if (isArabic) "إلغاء" else "Cancel")
+                }
+            }
         )
     }
 }
